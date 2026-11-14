@@ -49,13 +49,7 @@
 GKD **默认不提供规则**，本 fork 推荐使用以下第三方订阅（导入后仅开屏广告一类规则生效，其余类别会被丢弃）：
 
 ```
-https://raw.githubusercontent.com/Lin-arm/GKD_subscription/main/dist/gkd.json5
-```
-
-国内可改用 CloudFlare 源：
-
-```
-https://gkd-subscription-667.pages.dev/gkd.json5
+https://github.com/Lin-arm/GKD_subscription
 ```
 
 ## 从源码构建
