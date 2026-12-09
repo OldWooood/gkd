@@ -1,5 +1,6 @@
 package li.songe.selector
 
+import li.songe.selector.engine.MatchSession
 import li.songe.selector.engine.SelectorExpression
 import li.songe.selector.engine.SelectorProgram
 import li.songe.selector.syntax.PositionRecorder
@@ -16,9 +17,9 @@ public class Selector internal constructor(
 ) {
     private val program = SelectorProgram.compile(expression, sourceMap)
 
-    override fun toString(): String {
-        return SelectorPrinter.render(expression)
-    }
+    private val rendered: String by lazy { SelectorPrinter.render(expression) }
+
+    override fun toString(): String = rendered
 
     @JsExport.Ignore
     public fun <T : Any> matchWithTrace(
@@ -40,6 +41,15 @@ public class Selector internal constructor(
         options: MatchOptions = MatchOptions.default,
     ): T? {
         return program.match(MatchContext(node), adapter, options)
+    }
+
+    internal fun <T : Any> match(
+        node: T,
+        adapter: NodeAdapter<T>,
+        options: MatchOptions,
+        session: MatchSession?,
+    ): T? {
+        return program.match(MatchContext(node), adapter, options, session)
     }
 
     internal val fastQueryList: List<FastQuery>

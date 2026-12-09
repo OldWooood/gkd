@@ -11,6 +11,8 @@ import androidx.room.withTransaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.migration.AutoMigrationSpec
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import li.songe.gkd.app
 import li.songe.gkd.data.ActionLog
 import li.songe.gkd.data.AppConfig
@@ -21,7 +23,7 @@ import li.songe.gkd.util.dbFolder
 import li.songe.gkd.util.json
 
 @Database(
-    version = 15,
+    version = 16,
     entities = [
         SubsItem::class,
         SubsConfig::class,
@@ -90,6 +92,44 @@ class Migration7To8Spec : AutoMigrationSpec
 @DeleteTable(tableName = "app_visit_log")
 class Migration14To15Spec : AutoMigrationSpec
 
+// v16: 新增唯一索引与查询索引、订阅条件请求头(etag/last_modified); 建唯一索引前先删除重复行保留最小 id
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE subs_item ADD COLUMN etag TEXT")
+        db.execSQL("ALTER TABLE subs_item ADD COLUMN last_modified TEXT")
+        db.execSQL(
+            "DELETE FROM subs_config WHERE id NOT IN (" +
+                "SELECT MIN(id) FROM subs_config GROUP BY subs_id, type, app_id, group_key)"
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_subs_config_subs_id_type_app_id_group_key " +
+                "ON subs_config (subs_id, type, app_id, group_key)"
+        )
+        db.execSQL(
+            "DELETE FROM app_config WHERE id NOT IN (" +
+                "SELECT MIN(id) FROM app_config GROUP BY subs_id, app_id)"
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_app_config_subs_id_app_id " +
+                "ON app_config (subs_id, app_id)"
+        )
+        db.execSQL(
+            "DELETE FROM category_config WHERE id NOT IN (" +
+                "SELECT MIN(id) FROM category_config GROUP BY subs_id, category_key)"
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_category_config_subs_id_category_key " +
+                "ON category_config (subs_id, category_key)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_action_log_subs_id_id ON action_log (subs_id, id)"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_action_log_app_id_id ON action_log (app_id, id)"
+        )
+    }
+}
+
 @Suppress("unused")
 class DbConverters {
     @TypeConverter
@@ -114,7 +154,8 @@ object DbSet {
             app,
             AppDb::class.java,
             dbFolder.resolve("gkd.db").absolutePath
-        ).fallbackToDestructiveMigration(false).build()
+        ).addMigrations(MIGRATION_15_16)
+            .fallbackToDestructiveMigration(false).build()
     }
     val subsItemDao get() = db.subsItemDao()
     val subsConfigDao get() = db.subsConfigDao()

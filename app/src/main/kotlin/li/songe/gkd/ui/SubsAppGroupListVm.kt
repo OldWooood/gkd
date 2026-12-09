@@ -13,17 +13,12 @@ import li.songe.gkd.ui.component.batchUpdateGroupEnable
 import li.songe.gkd.ui.component.toGroupState
 import li.songe.gkd.ui.component.updateRuleGroupEnable
 import li.songe.gkd.ui.share.BaseViewModel
-import li.songe.gkd.ui.share.Loadable
 import li.songe.gkd.util.toJson5String
-
-data class SubsAppGroupConfigs(
-    val subsConfigs: List<SubsConfig>,
-)
 
 data class SubsAppGroupListUiState(
     val subscription: RawSubscription,
     val app: RawSubscription.RawApp,
-    val configs: Loadable<SubsAppGroupConfigs>,
+    val configsByGroupKey: Map<Int, SubsConfig>,
 )
 
 class SubsAppGroupListVm(val route: SubsAppGroupListRoute) : BaseViewModel() {
@@ -33,29 +28,23 @@ class SubsAppGroupListVm(val route: SubsAppGroupListRoute) : BaseViewModel() {
     private val subsConfigsFlow =
         DbSet.subsConfigDao.queryAppGroupTypeConfig(route.subsItemId, route.appId)
 
-    val uiState = subscription.buildUiState(
-        initialValue = { rawSubscription ->
-            buildUiState(rawSubscription, Loadable.Loading)
-        },
-    ) { rawSubscription ->
+    val uiState = subscription.buildUiState { rawSubscription ->
         subsConfigsFlow.map { configs ->
             buildUiState(
                 rawSubscription = rawSubscription,
-                configs = Loadable.Ready(
-                    SubsAppGroupConfigs(subsConfigs = configs),
-                ),
+                configsByGroupKey = configs.associateBy { it.groupKey },
             )
         }
     }
 
     private fun buildUiState(
         rawSubscription: RawSubscription,
-        configs: Loadable<SubsAppGroupConfigs>,
+        configsByGroupKey: Map<Int, SubsConfig>,
     ) = SubsAppGroupListUiState(
         subscription = rawSubscription,
         app = rawSubscription.apps.find { it.id == route.appId }
             ?: error("订阅应用不存在: ${route.appId}"),
-        configs = configs,
+        configsByGroupKey = configsByGroupKey,
     )
 
     val focusGroupFlow: StateFlow<Triple<Long, String?, Int>?>?

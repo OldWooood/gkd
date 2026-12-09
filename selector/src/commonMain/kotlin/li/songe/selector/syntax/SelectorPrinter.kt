@@ -248,6 +248,10 @@ internal object SelectorPrinter {
     }
 }
 
+private fun StringBuilder.appendHexDigit(digit: Int) {
+    append(if (digit < 10) ('0'.code + digit).toChar() else ('a'.code + digit - 10).toChar())
+}
+
 private fun escapeString(value: String, wrapChar: Char = '"'): String {
     val result = StringBuilder(value.length + 2)
     result.append(wrapChar)
@@ -273,13 +277,28 @@ private fun escapeString(value: String, wrapChar: Char = '"'): String {
             else -> null
         }
         if (escapeChar != null) {
-            result.append("\\" + escapeChar)
+            result.append('\\').append(escapeChar)
         } else {
             when (char.code) {
-                in 0..0xf -> result.append("\\x0" + char.code.toString(16))
-                in 0x10..0x1f -> result.append("\\x" + char.code.toString(16))
-                in 0xd800..0xdfff ->
-                    result.append("\\u" + char.code.toString(16).padStart(4, '0'))
+                in 0..0xf -> {
+                    result.append("\\x0")
+                    result.appendHexDigit(char.code)
+                }
+
+                in 0x10..0x1f -> {
+                    result.append("\\x")
+                    result.appendHexDigit(char.code shr 4)
+                    result.appendHexDigit(char.code and 0xf)
+                }
+
+                in 0xd800..0xdfff -> {
+                    result.append("\\u")
+                    result.appendHexDigit(char.code shr 12)
+                    result.appendHexDigit(char.code shr 8 and 0xf)
+                    result.appendHexDigit(char.code shr 4 and 0xf)
+                    result.appendHexDigit(char.code and 0xf)
+                }
+
                 else -> result.append(char)
             }
         }

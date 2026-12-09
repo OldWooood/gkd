@@ -292,8 +292,6 @@ data class RawSubscription(
         val errorDesc: String?
         val allExampleUrls: List<String>
         val cacheMap: MutableMap<String, Selector?>
-        val cacheStr: String
-        val cacheJsonObject: JsonObject
 
         val groupType: Int
             get() = when (this) {
@@ -398,8 +396,6 @@ data class RawSubscription(
                 r.exampleUrls ?: emptyList()
             }).distinct()
         }
-        override val cacheStr by lazy { toJson5String(this) }
-        override val cacheJsonObject by lazy { json.encodeToJsonElement(this).jsonObject }
     }
 
 
@@ -472,8 +468,6 @@ data class RawSubscription(
                 r.exampleUrls ?: emptyList()
             }).distinct()
         }
-        override val cacheStr by lazy { toJson5String(this) }
-        override val cacheJsonObject by lazy { json.encodeToJsonElement(this).jsonObject }
     }
 
     @Serializable

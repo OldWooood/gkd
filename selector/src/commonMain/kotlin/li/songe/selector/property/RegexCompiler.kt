@@ -16,17 +16,21 @@ private const val SIMPLE_REGEX_WILDCARD_SUFFIX = ".*"
 private const val REGEX_SPECIAL_CHARS = "\\^$.?*|+()[]{}"
 
 internal fun String.compileRegex(): RegexCompileResult {
-    val platformRegex = compilePlatformRegex()
     val simpleRegex = parseSimpleRegex()
-    if (simpleRegex == null || platformRegex !is RegexCompileResult.Success) {
-        return platformRegex
+    if (simpleRegex == null) {
+        return compilePlatformRegex()
     }
 
+    // 简单模式由纯文本构成, 语法必然合法; 平台正则仅在 Unknown 回退时懒编译
+    val platformRegex by lazy { compilePlatformRegex() }
     return RegexCompileResult.Success { input ->
         when (simpleRegex.match(input)) {
             SimpleRegexMatch.Matched -> true
             SimpleRegexMatch.NotMatched -> false
-            SimpleRegexMatch.Unknown -> platformRegex.matches(input)
+            SimpleRegexMatch.Unknown -> {
+                val result = platformRegex
+                result is RegexCompileResult.Success && result.matches(input)
+            }
         }
     }
 }
@@ -73,6 +77,10 @@ private class SimpleRegex private constructor(
     private val kind: SimpleRegexKind,
     private val value: String,
 ) {
+    private val foldedValue = CharArray(value.length) { index ->
+        val character = value[index]
+        if (character in 'A'..'Z') (character.code + 32).toChar() else character
+    }
     private val includeFailure: IntArray? = if (kind == SimpleRegexKind.Include) {
         value.buildAsciiIgnoreCaseFailureTable()
     } else {
@@ -88,22 +96,29 @@ private class SimpleRegex private constructor(
 
     private fun matchIncluded(input: CharSequence): SimpleRegexMatch {
         if (value.isEmpty()) return SimpleRegexMatch.Matched
-        if (input.hasNonAsciiCaseCharacter()) return SimpleRegexMatch.Unknown
         val failure = checkNotNull(includeFailure)
         var matchedLength = 0
-        for (character in input) {
-            while (
-                matchedLength > 0 &&
-                !value[matchedLength].equalsAsciiIgnoreCase(character)
+        var hasUnknown = false
+        var index = 0
+        while (index < input.length) {
+            val character = input[index]
+            if (!hasUnknown &&
+                character.code >= 128 &&
+                (character.isSurrogateCodeUnit || character.hasCase)
             ) {
+                hasUnknown = true
+            }
+            val folded = if (character in 'A'..'Z') (character.code + 32).toChar() else character
+            while (matchedLength > 0 && foldedValue[matchedLength] != folded) {
                 matchedLength = failure[matchedLength - 1]
             }
-            if (value[matchedLength].equalsAsciiIgnoreCase(character)) {
+            if (foldedValue[matchedLength] == folded) {
                 matchedLength++
                 if (matchedLength == value.length) return SimpleRegexMatch.Matched
             }
+            index++
         }
-        return SimpleRegexMatch.NotMatched
+        return if (hasUnknown) SimpleRegexMatch.Unknown else SimpleRegexMatch.NotMatched
     }
 
     private fun matchAt(
@@ -126,7 +141,9 @@ private class SimpleRegex private constructor(
             if (expected.isAsciiLetter) {
                 if (actual.isAsciiLetter) {
                     if (expected.lowercaseChar() == actual.lowercaseChar()) continue
-                } else if (actual.hasCase || actual.isSurrogateCodeUnit) {
+                } else if (actual.code >= 128 &&
+                    (actual.hasCase || actual.isSurrogateCodeUnit)
+                ) {
                     hasUnknown = true
                     continue
                 }
@@ -184,13 +201,15 @@ private fun String.buildAsciiIgnoreCaseFailureTable(): IntArray {
 }
 
 private fun CharSequence.hasNonAsciiCaseCharacter(): Boolean {
-    for (character in this) {
-        if (
-            character.isSurrogateCodeUnit ||
-            character.hasCase && !character.isAsciiLetter
+    var index = 0
+    while (index < length) {
+        val character = this[index]
+        if (character.code >= 128 &&
+            (character.isSurrogateCodeUnit || character.hasCase)
         ) {
             return true
         }
+        index++
     }
     return false
 }

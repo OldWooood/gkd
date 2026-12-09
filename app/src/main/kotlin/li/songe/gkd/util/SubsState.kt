@@ -2,11 +2,15 @@ package li.songe.gkd.util
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import li.songe.gkd.appScope
+import li.songe.gkd.ui.share.Loadable
+import li.songe.gkd.data.AppConfig
+import li.songe.gkd.data.AppInfo
 import li.songe.gkd.data.AppRule
 import li.songe.gkd.data.GlobalRule
 import li.songe.gkd.data.RawSubscription
@@ -19,7 +23,10 @@ import li.songe.gkd.db.DbSet
 import java.net.URI
 
 val subsItemsFlow by lazy {
-    DbSet.subsItemDao.query().stateIn(appScope, SharingStarted.Eagerly, emptyList())
+    DbSet.subsItemDao.query()
+        .map<List<SubsItem>, Loadable<List<SubsItem>>> { Loadable.Ready(it) }
+        .catch { emit(Loadable.Failure(it)) }
+        .stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
 }
 
 private fun getCheckUpdateUrl(
@@ -53,28 +60,31 @@ data class UsedSubsEntry(
 ) : SubsEntryType()
 
 val subsMapFlow by lazy {
-    SubscriptionStore.snapshotFlow.map { it.value?.subscriptions.orEmpty() }
-        .stateIn(
-            appScope,
-            SharingStarted.Eagerly,
-            SubscriptionStore.snapshotFlow.value.value?.subscriptions.orEmpty(),
-        )
+    SubscriptionStore.snapshotFlow.map { snapshot ->
+        when (snapshot) {
+            Loadable.Loading -> Loadable.Loading
+            is Loadable.Failure -> snapshot
+            is Loadable.Ready -> Loadable.Ready(snapshot.value.subscriptions)
+        }
+    }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
 }
 val subsLoadErrorsFlow by lazy {
-    SubscriptionStore.snapshotFlow.map { it.value?.loadErrors.orEmpty() }
-        .stateIn(
-            appScope,
-            SharingStarted.Eagerly,
-            SubscriptionStore.snapshotFlow.value.value?.loadErrors.orEmpty(),
-        )
+    SubscriptionStore.snapshotFlow.map { snapshot ->
+        when (snapshot) {
+            Loadable.Loading -> Loadable.Loading
+            is Loadable.Failure -> snapshot
+            is Loadable.Ready -> Loadable.Ready(snapshot.value.loadErrors)
+        }
+    }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
 }
 val subsRefreshErrorsFlow by lazy {
-    SubscriptionStore.snapshotFlow.map { it.value?.updateErrors.orEmpty() }
-        .stateIn(
-            appScope,
-            SharingStarted.Eagerly,
-            SubscriptionStore.snapshotFlow.value.value?.updateErrors.orEmpty(),
-        )
+    SubscriptionStore.snapshotFlow.map { snapshot ->
+        when (snapshot) {
+            Loadable.Loading -> Loadable.Loading
+            is Loadable.Failure -> snapshot
+            is Loadable.Ready -> Loadable.Ready(snapshot.value.updateErrors)
+        }
+    }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
 }
 
 val latestRecordFlow by lazy {
@@ -85,8 +95,9 @@ val latestRecordDescFlow by lazy {
         latestRecordFlow,
         subsMapFlow,
         appInfoMapFlow,
-    ) { record, subsMap, appMap ->
+    ) { record, subsMapState, appMap ->
         if (record == null) return@combine null
+        val subsMap = (subsMapState as? Loadable.Ready)?.value ?: emptyMap()
         val isAppRule = record.groupType == SubsConfig.AppGroupType
         val groupName = if (isAppRule) {
             subsMap[record.subsId]?.apps?.find { a -> a.id == record.appId }?.groups?.find { g -> g.key == record.groupKey }?.name
@@ -132,21 +143,26 @@ val subsEntriesFlow by lazy {
     combine(
         subsItemsFlow,
         subsMapFlow,
-    ) { subsItems, subsIdToRaw ->
-        buildSubsEntries(subsItems, subsIdToRaw)
-    }.stateIn(
-        appScope,
-        SharingStarted.Eagerly,
-        buildSubsEntries(subsItemsFlow.value, subsMapFlow.value),
-    )
+    ) { subsItemsState, subsIdToRawState ->
+        when {
+            subsItemsState is Loadable.Failure -> subsItemsState
+            subsIdToRawState is Loadable.Failure -> subsIdToRawState
+            subsItemsState is Loadable.Ready && subsIdToRawState is Loadable.Ready ->
+                Loadable.Ready(buildSubsEntries(subsItemsState.value, subsIdToRawState.value))
+
+            else -> Loadable.Loading
+        }
+    }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
 }
 
 val usedSubsEntriesFlow by lazy {
-    subsEntriesFlow.map(::buildUsedSubsEntries).stateIn(
-        appScope,
-        SharingStarted.Eagerly,
-        buildUsedSubsEntries(subsEntriesFlow.value),
-    )
+    subsEntriesFlow.map { state ->
+        when (state) {
+            Loadable.Loading -> Loadable.Loading
+            is Loadable.Failure -> state
+            is Loadable.Ready -> Loadable.Ready(buildUsedSubsEntries(state.value))
+        }
+    }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
 }
 
 fun getGroupEnable(
@@ -189,9 +205,37 @@ val ruleSummaryFlow by lazy {
         appInfoMapFlow,
         DbSet.appConfigDao.queryUsedList(),
         DbSet.subsConfigDao.queryUsedList(),
-    ) { subsEntries, appInfoCache, appConfigs, subsConfigs ->
-        val globalSubsConfigs = subsConfigs.filter { c -> c.type == SubsConfig.GlobalGroupType }
-        val groupSubsConfigs = subsConfigs.filter { c -> c.type == SubsConfig.AppGroupType }
+    ) { subsEntriesState, appInfoCache, appConfigs, subsConfigs ->
+        when (subsEntriesState) {
+            Loadable.Loading -> Loadable.Loading
+            is Loadable.Failure -> subsEntriesState
+            is Loadable.Ready -> Loadable.Ready(
+                buildRuleSummary(subsEntriesState.value, appInfoCache, appConfigs, subsConfigs)
+            )
+        }
+    }.flowOn(Dispatchers.Default).stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
+}
+
+private fun buildRuleSummary(
+    subsEntries: List<UsedSubsEntry>,
+    appInfoCache: Map<String, AppInfo>,
+    appConfigs: List<AppConfig>,
+    subsConfigs: List<SubsConfig>,
+): RuleSummary {
+        val globalConfigBySubs = subsConfigs
+            .filter { c -> c.type == SubsConfig.GlobalGroupType }
+            .groupBy({ it.subsId }, { it })
+            .mapValues { (_, list) -> list.associateBy { it.groupKey } }
+        val appConfigBySubs = appConfigs
+            .groupBy({ it.subsId }, { it })
+            .mapValues { (_, list) -> list.associateBy { it.appId } }
+        val groupConfigBySubsApp = subsConfigs
+            .filter { c -> c.type == SubsConfig.AppGroupType }
+            .groupBy({ it.subsId }, { it })
+            .mapValues { (_, bySubs) ->
+                bySubs.groupBy({ it.appId }, { it })
+                    .mapValues { (_, list) -> list.associateBy { it.groupKey } }
+            }
         val appRules = HashMap<String, MutableList<AppRule>>()
         val appGroups = HashMap<String, List<RawSubscription.RawAppGroup>>()
         val appAllGroups =
@@ -200,16 +244,16 @@ val ruleSummaryFlow by lazy {
         val globalGroups = mutableListOf<ResolvedGlobalGroup>()
         subsEntries.forEach { (subsItem, rawSubs) ->
             // global scope
-            val subGlobalSubsConfigs = globalSubsConfigs.filter { c -> c.subsId == subsItem.id }
+            val globalConfigByKey = globalConfigBySubs[subsItem.id] ?: emptyMap()
             val subGlobalGroupToRules =
                 mutableMapOf<RawSubscription.RawGlobalGroup, List<GlobalRule>>()
             rawSubs.globalGroups.filter { g ->
                 // fork 仅保留开屏广告规则
                 g.name.startsWith(SPLASH_GROUP_NAME_PREFIX) &&
-                        (subGlobalSubsConfigs.find { c -> c.groupKey == g.key }?.enable
+                        (globalConfigByKey[g.key]?.enable
                             ?: g.enable ?: true) && g.valid
             }.forEach { groupRaw ->
-                val config = subGlobalSubsConfigs.find { c -> c.groupKey == groupRaw.key }
+                val config = globalConfigByKey[groupRaw.key]
                 val g = ResolvedGlobalGroup(
                     group = groupRaw,
                     subscription = rawSubs,
@@ -235,18 +279,18 @@ val ruleSummaryFlow by lazy {
             subGlobalGroupToRules.clear()
 
             // app scope
-            val subAppConfigs = appConfigs.filter { c -> c.subsId == subsItem.id }
-            val subGroupSubsConfigs = groupSubsConfigs.filter { c -> c.subsId == subsItem.id }
+            val appConfigByAppId = appConfigBySubs[subsItem.id] ?: emptyMap()
             rawSubs.apps.filter { appRaw ->
                 // 筛选 当前启用的 app 订阅规则
-                appRaw.groups.isNotEmpty() && (subAppConfigs.find { c -> c.appId == appRaw.id }?.enable
+                appRaw.groups.isNotEmpty() && (appConfigByAppId[appRaw.id]?.enable
                     ?: (appInfoCache[appRaw.id] != null))
             }.forEach { appRaw ->
                 val subAppGroups = mutableListOf<RawSubscription.RawAppGroup>()
-                val appGroupConfigs = subGroupSubsConfigs.filter { c -> c.appId == appRaw.id }
+                val appGroupConfigByKey =
+                    groupConfigBySubsApp[subsItem.id]?.get(appRaw.id) ?: emptyMap()
                 val subAppGroupToRules = mutableMapOf<RawSubscription.RawAppGroup, List<AppRule>>()
                 val groupAndEnables = appRaw.groups.map { group ->
-                    val config = appGroupConfigs.find { c -> c.groupKey == group.key }
+                    val config = appGroupConfigByKey[group.key]
                     val enable = getGroupEnable(group, config) && group.valid
                     ResolvedAppGroup(
                         group = group,
@@ -287,14 +331,13 @@ val ruleSummaryFlow by lazy {
                 }
             }
         }
-        RuleSummary(
+        return RuleSummary(
             globalRules = globalRules,
             globalGroups = globalGroups,
             appIdToRules = appRules,
             appIdToGroups = appGroups,
             appIdToAllGroups = appAllGroups
         )
-    }.flowOn(Dispatchers.Default).stateIn(appScope, SharingStarted.Eagerly, RuleSummary())
 }
 
 fun getSubsStatus(ruleSummary: RuleSummary, count: Long): String {

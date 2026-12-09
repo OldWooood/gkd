@@ -17,6 +17,7 @@ import li.songe.gkd.data.SubsConfig
 import li.songe.gkd.db.DbSet
 import li.songe.gkd.ui.component.getGlobalGroupChecked
 import li.songe.gkd.ui.share.BaseViewModel
+import li.songe.gkd.ui.share.Loadable
 import li.songe.gkd.util.subsMapFlow
 
 data class ActionLogListItem(
@@ -44,16 +45,26 @@ class ActionLogVm(val route: ActionLogRoute) : BaseViewModel() {
     }
         .flow
         .cachedIn(scope)
-        .combine(subsMapFlow) { pagingData, subsMap ->
+        .combine(subsMapFlow) { pagingData, subsMapState ->
+            val subsMap = (subsMapState as? Loadable.Ready)?.value ?: emptyMap()
+            val appGroupByKey = HashMap<Triple<Long, String, Int>, RawSubscription.RawGroupProps>()
+            val globalGroupByKey = HashMap<Pair<Long, Int>, RawSubscription.RawGroupProps>()
+            subsMap.forEach { (subsId, subscription) ->
+                subscription.globalGroups.forEach { group ->
+                    globalGroupByKey[subsId to group.key] = group
+                }
+                subscription.apps.forEach { app ->
+                    app.groups.forEach { group ->
+                        appGroupByKey[Triple(subsId, app.id, group.key)] = group
+                    }
+                }
+            }
             pagingData.map { actionLog ->
                 val subscription = subsMap[actionLog.subsId]
                 val group = if (actionLog.groupType == SubsConfig.AppGroupType) {
-                    subscription?.apps
-                        ?.find { app -> app.id == actionLog.appId }
-                        ?.groups
-                        ?.find { group -> group.key == actionLog.groupKey }
+                    appGroupByKey[Triple(actionLog.subsId, actionLog.appId, actionLog.groupKey)]
                 } else {
-                    subscription?.globalGroups?.find { group -> group.key == actionLog.groupKey }
+                    globalGroupByKey[actionLog.subsId to actionLog.groupKey]
                 }
                 val rule = group?.rules?.run {
                     if (actionLog.ruleKey != null) {
@@ -84,7 +95,8 @@ class ActionLogVm(val route: ActionLogRoute) : BaseViewModel() {
                     actionLog.groupKey,
                 )
             }
-            combine(configFlow, subsMapFlow) { subsConfig, subsMap ->
+            combine(configFlow, subsMapFlow) { subsConfig, subsMapState ->
+                val subsMap = (subsMapState as? Loadable.Ready)?.value ?: emptyMap()
                 val subscription = subsMap[actionLog.subsId]
                 val exclude = ExcludeData.parse(subsConfig?.exclude)
                 val globalAppChecked = if (actionLog.groupType == SubsConfig.GlobalGroupType) {

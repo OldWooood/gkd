@@ -18,6 +18,7 @@ val actionCountFlow by lazy {
         key = "action_count",
         decode = { it?.toLongOrNull() ?: 0L },
         encode = { it.toString() },
+        debounceMillis = 10_000,
     )
 }
 

@@ -17,6 +17,7 @@ private const val DEFAULT_PRECISION_X = 1.0f
 private const val DEFAULT_PRECISION_Y = 1.0f
 private const val DEFAULT_EDGE_FLAGS = 0
 private const val DEFAULT_LONG_PRESS_DURATION = 300L
+private const val LONG_PRESS_MOVE_INTERVAL_MS = 16L
 
 // InputManager.INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH
 private const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH = 2
@@ -84,6 +85,7 @@ class CompatInputManager {
                 y = y,
                 pressure = 1.0f,
             ) && success
+            SystemClock.sleep(LONG_PRESS_MOVE_INTERVAL_MS)
         }
         return injectMotionEvent(
             action = MotionEvent.ACTION_UP,

@@ -210,8 +210,10 @@ internal fun comparePrimitiveValue(left: Any?, right: Any?): Boolean {
     if (left !is CharSequence || right !is CharSequence) return left == right
     if (left === right) return true
     if (left.length != right.length) return false
-    for (index in left.indices.reversed()) {
+    var index = left.length - 1
+    while (index >= 0) {
         if (left[index] != right[index]) return false
+        index--
     }
     return true
 }

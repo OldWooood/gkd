@@ -1,8 +1,6 @@
 package li.songe.gkd.data
 
 import android.view.accessibility.AccessibilityNodeInfo
-import kotlinx.atomicfu.atomic
-import kotlinx.atomicfu.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.updateAndGet
 import li.songe.gkd.a11y.appChangeTime
@@ -11,6 +9,9 @@ import li.songe.gkd.a11y.lastTriggerTime
 import li.songe.gkd.store.actionCountFlow
 import li.songe.selector.MatchOptions
 import li.songe.selector.Selector
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 sealed class ResolvedRule(
     val rule: RawSubscription.RawRuleProps,
@@ -64,10 +65,10 @@ sealed class ResolvedRule(
 
     fun isPriority(): Boolean {
         if (!priorityEnabled) return false
-        if (priorityActionMaximum <= actionCount.value) return false
+        if (priorityActionMaximum <= actionCount.get()) return false
         if (!status.ok) return false
         val t = System.currentTimeMillis()
-        return t - matchChangedTime.value < priorityTime + matchDelay
+        return t - matchChangedTime.get() < priorityTime + matchDelay
     }
 
     var groupToRules: Map<out RawSubscription.RawGroupProps, List<ResolvedRule>> = emptyMap()
@@ -104,11 +105,11 @@ sealed class ResolvedRule(
 
     private var preRules = emptySet<ResolvedRule>()
 
-    private var actionDelayTriggerTime = atomic(0L)
-    val actionDelayJob = atomic<Job?>(null)
+    private var actionDelayTriggerTime = AtomicLong(0L)
+    val actionDelayJob = AtomicReference<Job?>(null)
     fun checkDelay(): Boolean {
-        if (actionDelay > 0 && actionDelayTriggerTime.value == 0L) {
-            actionDelayTriggerTime.value = System.currentTimeMillis()
+        if (actionDelay > 0 && actionDelayTriggerTime.get() == 0L) {
+            actionDelayTriggerTime.set(System.currentTimeMillis())
             return true
         }
         return false
@@ -116,25 +117,25 @@ sealed class ResolvedRule(
 
     fun checkForced(): Boolean {
         if (forcedTime <= 0) return false
-        return System.currentTimeMillis() < matchChangedTime.value + matchDelay + forcedTime
+        return System.currentTimeMillis() < matchChangedTime.get() + matchDelay + forcedTime
     }
 
-    private var actionTriggerTime = atomic(0L)
+    private var actionTriggerTime = AtomicLong(0L)
     fun trigger() {
         val t = System.currentTimeMillis()
-        actionTriggerTime.value = t
-        actionDelayTriggerTime.value = 0L
+        actionTriggerTime.set(t)
+        actionDelayTriggerTime.set(0L)
         actionCount.incrementAndGet()
         lastTriggerTime = t
         lastTriggerRule = this
         actionCountFlow.updateAndGet { it + 1 }
     }
 
-    private var actionCount = atomic(0)
+    private var actionCount = AtomicInteger(0)
 
-    private val matchChangedTime = atomic(0L)
+    private val matchChangedTime = AtomicLong(0L)
     val isFirstMatchApp: Boolean
-        get() = matchChangedTime.value < appChangeTime
+        get() = matchChangedTime.get() < appChangeTime
 
     private val matchLimitTime = (matchTime ?: 0) + matchDelay
 
@@ -143,12 +144,12 @@ sealed class ResolvedRule(
     } ?: ResetMatchType.Activity
 
     fun resetState(t: Long) {
-        actionCount.value = 0
-        actionDelayTriggerTime.value = 0L
-        actionTriggerTime.value = 0
-        actionDelayJob.update { it?.cancel(); null }
-        matchDelayJob.update { it?.cancel(); null }
-        matchChangedTime.value = t
+        actionCount.set(0)
+        actionDelayTriggerTime.set(0L)
+        actionTriggerTime.set(0)
+        actionDelayJob.getAndUpdate { it?.cancel(); null }
+        matchDelayJob.getAndUpdate { it?.cancel(); null }
+        matchChangedTime.set(t)
     }
 
     private val performer = ActionPerformer.getAction(rule.action ?: rule.position?.let {
@@ -157,12 +158,12 @@ sealed class ResolvedRule(
 
     suspend fun performAction(node: AccessibilityNodeInfo) = performer.perform(node, rule)
 
-    val matchDelayJob = atomic<Job?>(null)
+    val matchDelayJob = AtomicReference<Job?>(null)
 
     val status: RuleStatus
         get() {
             if (actionMaximum != null) {
-                if (actionCount.value >= actionMaximum) {
+                if (actionCount.get() >= actionMaximum) {
                     return RuleStatus.Status1 // 达到最大执行次数
                 }
             }
@@ -170,17 +171,17 @@ sealed class ResolvedRule(
                 return RuleStatus.Status2 // 需要提前触发某个规则
             }
             val t = System.currentTimeMillis()
-            val c = matchChangedTime.value
+            val c = matchChangedTime.get()
             if (matchDelay > 0 && t - c < matchDelay) {
                 return RuleStatus.Status3 // 处于匹配延迟中
             }
             if (matchTime != null && t - c > matchLimitTime) {
                 return RuleStatus.Status4 // 超出匹配时间
             }
-            if (actionTriggerTime.value + actionCd > t) {
+            if (actionTriggerTime.get() + actionCd > t) {
                 return RuleStatus.Status5 // 处于冷却时间
             }
-            val d = actionDelayTriggerTime.value
+            val d = actionDelayTriggerTime.get()
             if (d > 0) {
                 if (d + actionDelay > t) {
                     return RuleStatus.Status6 // 处于触发延迟中

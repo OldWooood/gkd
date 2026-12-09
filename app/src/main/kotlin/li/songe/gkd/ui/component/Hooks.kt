@@ -32,13 +32,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import li.songe.gkd.data.RawSubscription
+import li.songe.gkd.ui.share.Loadable
 import li.songe.gkd.util.mapState
 import li.songe.gkd.util.subsMapFlow
 
 @Composable
 fun useSubs(subsId: Long?): RawSubscription? {
     val scope = rememberCoroutineScope()
-    return remember(subsId) { subsMapFlow.mapState(scope) { it[subsId] } }.collectAsStateWithLifecycle().value
+    return remember(subsId) {
+        subsMapFlow.mapState(scope) { (it as? Loadable.Ready)?.value?.get(subsId) }
+    }.collectAsStateWithLifecycle().value
 }
 
 @Composable
@@ -104,7 +107,7 @@ class ListScrollState(
 
     @Composable
     fun ResetOnChange(vararg keys: Any?) {
-        val currentKeys = rememberUpdatedState(keys.toList())
+        val currentKeys = rememberUpdatedState(if (keys.size == 1) keys[0] else keys.toList())
         LaunchedEffect(this) {
             snapshotFlow { currentKeys.value }
                 .drop(1)

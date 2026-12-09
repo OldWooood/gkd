@@ -60,8 +60,9 @@ internal class CompiledUnitSelector(
         context: MatchContext<T>,
         adapter: NodeAdapter<T>,
         options: MatchOptions,
+        session: MatchSession? = null,
     ): T? {
-        val matchedContext = matchPath(context, adapter, options) ?: return null
+        val matchedContext = matchPath(context, adapter, options, session) ?: return null
         return matchedContext.get(targetIndex).current
     }
 
@@ -155,11 +156,36 @@ internal class CompiledUnitSelector(
         initialContext: MatchContext<T>,
         adapter: NodeAdapter<T>,
         options: MatchOptions,
+        session: MatchSession? = null,
     ): MatchContext<T>? {
-        if (propertySelectors.size == 1) {
-            return initialContext.takeIf { context ->
-                propertySelectors[0].match(context, adapter)
+        fun matchProperty(index: Int, ctx: MatchContext<T>): Boolean {
+            val selector = propertySelectors[index]
+            if (session == null || index >= cacheablePropertySelectorCount) {
+                return selector.match(ctx, adapter)
             }
+            val key = selector to adapter.getNodeKey(ctx.current)
+            session.propertyResults[key]?.let { return it }
+            val result = selector.match(ctx, adapter)
+            session.propertyResults[key] = result
+            return result
+        }
+
+        if (propertySelectors.size == 1) {
+            return initialContext.takeIf { context -> matchProperty(0, context) }
+        }
+        if (propertySelectors.size == 2) {
+            if (!matchProperty(1, initialContext)) return null
+            for (candidate in candidates(
+                relation = relations[0],
+                target = propertySelectors[0],
+                context = initialContext,
+                adapter = adapter,
+                options = options,
+            )) {
+                val candidateContext = initialContext.next(candidate.node, candidate.offset)
+                if (matchProperty(0, candidateContext)) return candidateContext
+            }
+            return null
         }
         var propertySelectorIndex = propertySelectors.lastIndex
         var context = initialContext
@@ -185,7 +211,7 @@ internal class CompiledUnitSelector(
 
         while (true) {
             if (!isKnownFailure(propertySelectorIndex, context.current) &&
-                propertySelectors[propertySelectorIndex].match(context, adapter)
+                matchProperty(propertySelectorIndex, context)
             ) {
                 if (propertySelectorIndex == 0) return context
                 val relationIndex = propertySelectorIndex - 1
@@ -230,13 +256,17 @@ internal class CompiledUnitSelector(
         adapter: NodeAdapter<T>,
         options: MatchOptions,
     ): Sequence<TraversalCandidate<T>> {
-        val fastQueries = target.fastQueryList
         if (relation.isMatchAnyAncestor && target.isMatchRoot) {
             val root = adapter.getRoot(context.current) ?: return emptySequence()
             if (adapter.getNodeKey(root) == adapter.getNodeKey(context.current)) {
                 return emptySequence()
             }
             return sequenceOf(TraversalCandidate(root, -1))
+        }
+        val fastQueries = if (relation.isMatchAnyDescendant && options.fastQuery) {
+            target.fastQueryList
+        } else {
+            null
         }
         if (
             relation.isMatchAnyDescendant &&

@@ -52,11 +52,13 @@ fun ServiceStatusSection() {
     val mainVm = LocalMainViewModel.current
     val a11yRunning by A11yService.isRunning.collectAsStateWithLifecycle()
     val writeSecureSettings by PermissionStates.writeSecureSettings.stateFlow.collectAsStateWithLifecycle()
+    val appOpsRestricted by PermissionStates.appOpsRestrictedFlow.collectAsStateWithLifecycle()
+    val a11yServiceEnabled by mainVm.a11yServiceEnabledFlow.collectAsStateWithLifecycle()
     Column(
         modifier = Modifier.padding(horizontal = itemHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2)
     ) {
-        if (PermissionStates.appOpsRestrictedFlow.collectAsStateWithLifecycle().value) {
+        if (appOpsRestricted) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -89,7 +91,7 @@ fun ServiceStatusSection() {
         ServiceStatusCard(
             subtitle = if (a11yRunning) {
                 "无障碍正在运行"
-            } else if (mainVm.a11yServiceEnabledFlow.collectAsStateWithLifecycle().value) {
+            } else if (a11yServiceEnabled) {
                 "无障碍发生故障"
             } else if (writeSecureSettings) {
                 "无障碍已关闭"

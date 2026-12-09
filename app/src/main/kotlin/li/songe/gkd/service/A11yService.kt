@@ -18,6 +18,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import li.songe.gkd.a11y.A11yCommonImpl
 import li.songe.gkd.a11y.A11yRuleEngine
+import li.songe.gkd.a11y.accessRestrictedSettingsShowFlow
 import li.songe.gkd.a11y.topActivityFlow
 import li.songe.gkd.a11y.updateTopActivity
 import li.songe.gkd.app
@@ -26,7 +27,6 @@ import li.songe.gkd.permission.PermissionStates
 import li.songe.gkd.priv.privilegeContextFlow
 import li.songe.gkd.store.storeFlow
 import li.songe.gkd.store.updateEnableAutomator
-import li.songe.gkd.ui.app.accessRestrictedSettingsShowFlow
 import li.songe.gkd.util.DefaultA11yLifeImpl
 import li.songe.gkd.util.LogUtils
 import li.songe.gkd.util.OnA11yLife
@@ -61,7 +61,10 @@ abstract class A11yService : AccessibilityService(), OnA11yLife by DefaultA11yLi
     init {
         useLogLifecycle()
         useAliveFlow(isRunning)
-        onA11yConnected { instance = this }
+        onA11yConnected {
+            instance = this
+            accessRestrictedSettingsShowFlow.value = false
+        }
         onDestroyed { instance = null }
         onCreated {
             updateEnableAutomator(true)

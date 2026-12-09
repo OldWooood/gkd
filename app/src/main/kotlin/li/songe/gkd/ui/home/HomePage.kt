@@ -174,7 +174,6 @@ fun HomePage() {
     val scrollBehavior = pageScrollState.scrollBehavior
     val lazyListState = pageScrollState.listState
     val pullToRefreshState = rememberPullToRefreshState()
-    val privilegeServiceStatus by privilegeServiceStatusFlow.collectAsStateWithLifecycle()
 
     val onAddSubscription: () -> Unit = {
         if (refreshing) {
@@ -247,18 +246,7 @@ fun HomePage() {
                                         }
                                     })
                             } else {
-                                val (contentDescription, contentColor) = when (privilegeServiceStatus) {
-                                    PrivilegeServiceStatus.Connected -> "特权服务，已连接" to MaterialTheme.colorScheme.primary
-                                    PrivilegeServiceStatus.Disconnected -> "特权服务，未连接" to MaterialTheme.colorScheme.onSurfaceVariant
-                                    PrivilegeServiceStatus.DisconnectedDesired -> "特权服务，连接已中断" to MaterialTheme.colorScheme.error
-                                }
-                                PerfIconButton(
-                                    imageVector = PerfIcon.RocketLaunch,
-                                    onClickLabel = "前往特权服务页面",
-                                    contentDescription = contentDescription,
-                                    colors = IconButtonDefaults.iconButtonColors(
-                                        contentColor = contentColor,
-                                    ),
+                                PrivilegeStatusIconButton(
                                     onClick = throttle {
                                         mainVm.navigatePage(PrivilegeServiceRoute)
                                     },
@@ -424,4 +412,23 @@ private fun SubsStateText(state: Loadable<HomeSubsUiState>) {
             },
         )
     }
+}
+
+@Composable
+private fun PrivilegeStatusIconButton(onClick: () -> Unit) {
+    val privilegeServiceStatus by privilegeServiceStatusFlow.collectAsStateWithLifecycle()
+    val (contentDescription, contentColor) = when (privilegeServiceStatus) {
+        PrivilegeServiceStatus.Connected -> "特权服务，已连接" to MaterialTheme.colorScheme.primary
+        PrivilegeServiceStatus.Disconnected -> "特权服务，未连接" to MaterialTheme.colorScheme.onSurfaceVariant
+        PrivilegeServiceStatus.DisconnectedDesired -> "特权服务，连接已中断" to MaterialTheme.colorScheme.error
+    }
+    PerfIconButton(
+        imageVector = PerfIcon.RocketLaunch,
+        onClickLabel = "前往特权服务页面",
+        contentDescription = contentDescription,
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = contentColor,
+        ),
+        onClick = onClick,
+    )
 }

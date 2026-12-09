@@ -31,9 +31,8 @@ fun AppTheme(
 ) {
     val systemInDarkTheme = isSystemInDarkTheme()
     val darkTheme = if (invertedTheme) !systemInDarkTheme else systemInDarkTheme
-    val colorScheme = when {
-        darkTheme -> dynamicDarkColorScheme(app)
-        else -> dynamicLightColorScheme(app)
+    val colorScheme = remember(darkTheme) {
+        if (darkTheme) dynamicDarkColorScheme(app) else dynamicLightColorScheme(app)
     }
 
     val activity = LocalActivity.current

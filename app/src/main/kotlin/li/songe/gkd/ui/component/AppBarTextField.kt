@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextFieldDefaults.indicatorLine
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,7 +57,12 @@ fun AppBarTextField(
     var textFieldValue by remember {
         mutableStateOf(TextFieldValue(value, TextRange(value.length)))
     }
-    textFieldValue = textFieldValue.copy(text = value) // make sure to keep the value updated
+    // make sure to keep the value updated from external state without writing during composition
+    SideEffect {
+        if (value != textFieldValue.text) {
+            textFieldValue = textFieldValue.copy(text = value)
+        }
+    }
 
     BasicTextField(
         value = textFieldValue,

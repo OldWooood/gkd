@@ -63,7 +63,7 @@ fun <T> TextMenu(
                 onDismissRequest = { expanded = false }
             ) {
                 option.options.forEach { otherOption ->
-                    val selected = remember { otherOption.value == option.value }
+                    val selected = otherOption.value == option.value
                     DropdownMenuItem(
                         modifier = if (selected) Modifier.background(MaterialTheme.colorScheme.onSecondary) else Modifier,
                         leadingIcon = if (otherOption is OptionIcon) ({

@@ -22,6 +22,105 @@ private const val EXPECT_SELECTED_ARGUMENT = 2
 internal fun <T : Any> ValueExpression.evaluate(
     context: MatchContext<T>,
     adapter: NodeAdapter<T>,
+): Any? = evaluateValue(this, context, adapter, 0)
+
+private fun <T : Any> evaluateValue(
+    expression: ValueExpression,
+    context: MatchContext<T>,
+    adapter: NodeAdapter<T>,
+    depth: Int,
+): Any? {
+    if (depth > 32) {
+        return expression.evaluateWithStack(context, adapter)
+    }
+    return when (expression) {
+        is ValueExpression.LiteralExpression -> expression.value
+        is ValueExpression.Identifier -> expression.resolve(context, adapter)
+        is ValueExpression.MemberExpression -> {
+            val receiver = evaluateValue(expression.object0, context, adapter, depth + 1)
+            receiver?.let { readProperty(it, expression.property, adapter) }
+        }
+
+        is ValueExpression.CallExpression -> evaluateCall(expression, context, adapter, depth)
+    }
+}
+
+private fun <T : Any> evaluateCall(
+    expression: ValueExpression.CallExpression,
+    context: MatchContext<T>,
+    adapter: NodeAdapter<T>,
+    depth: Int,
+): Any? {
+    return when (val callee = expression.callee) {
+        is ValueExpression.CallExpression -> null
+        is ValueExpression.Identifier -> {
+            if (expression.arguments.isEmpty()) {
+                invoke(
+                    receiver = context,
+                    name = callee.name,
+                    arguments = emptyList(),
+                    adapter = adapter,
+                    global = true,
+                )
+            } else {
+                val allowsNull =
+                    callee.role == ValueExpression.IdentifierRole.NullTolerantFunction
+                val arguments = mutableListOf<Any?>()
+                for (argument in expression.arguments) {
+                    val value = evaluateValue(argument, context, adapter, depth + 1)
+                    if (value == null && !allowsNull) return null
+                    arguments.add(value)
+                }
+                invoke(
+                    receiver = context,
+                    name = callee.name,
+                    arguments = arguments,
+                    adapter = adapter,
+                    global = true,
+                )
+            }
+        }
+
+        is ValueExpression.MemberExpression -> {
+            val receiver = evaluateValue(callee.object0, context, adapter, depth + 1) ?: return null
+            if (BuiltinMembers.isShortCircuitOr(callee.property, receiver) && receiver == true) {
+                return true
+            }
+            if (BuiltinMembers.isShortCircuitAnd(callee.property, receiver) && receiver == false) {
+                return false
+            }
+            if (BuiltinMembers.isIfElse(callee.property, receiver, expression.arguments.size)) {
+                val selectedIndex = if (receiver == true) 0 else 1
+                return evaluateValue(
+                    expression.arguments[selectedIndex], context, adapter, depth + 1
+                )
+            }
+            if (expression.arguments.isEmpty()) {
+                return invoke(
+                    receiver = receiver,
+                    name = callee.property,
+                    arguments = emptyList(),
+                    adapter = adapter,
+                )
+            }
+            val arguments = mutableListOf<Any?>()
+            for (argument in expression.arguments) {
+                val value = evaluateValue(argument, context, adapter, depth + 1) ?: return null
+                arguments.add(value)
+            }
+            invoke(
+                receiver = receiver,
+                name = callee.property,
+                arguments = arguments,
+                adapter = adapter,
+            )
+        }
+    }
+}
+
+private fun <T : Any> ValueExpression.evaluateWithStack(
+    context: MatchContext<T>,
+    adapter: NodeAdapter<T>,
 ): Any? {
     when (this) {
         is ValueExpression.LiteralExpression -> return value
@@ -225,5 +324,6 @@ private fun <T : Any> invoke(
     }
     if (arguments.any { it == null }) return null
     val target = if (receiver is MatchContext<*>) receiver.current else receiver
-    return adapter.getInvoke(target, name, arguments.filterNotNull())
+    @Suppress("UNCHECKED_CAST")
+    return adapter.getInvoke(target, name, arguments as List<Any>)
 }

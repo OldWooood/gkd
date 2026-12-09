@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import li.songe.gkd.data.AppInfo
 import li.songe.gkd.util.appInfoMapFlow
+import li.songe.gkd.util.mapState
 
 @Composable
 fun AppNameText(
@@ -34,7 +36,17 @@ fun AppNameText(
     style: TextStyle = LocalTextStyle.current,
     color: Color = Color.Unspecified,
 ) {
-    val info = appInfo ?: appInfoMapFlow.collectAsStateWithLifecycle().value[appId]
+    val info = appInfo ?: run {
+        val appIdKey = appId
+        if (appIdKey == null) {
+            null
+        } else {
+            val scope = rememberCoroutineScope()
+            remember(appIdKey, scope) {
+                appInfoMapFlow.mapState(scope) { it[appIdKey] }
+            }.collectAsStateWithLifecycle().value
+        }
+    }
     val showSystemIcon = info?.isSystem == true
     val appName = (info?.name ?: fallbackName ?: appId ?: error("appId is required"))
     if (!showSystemIcon) {

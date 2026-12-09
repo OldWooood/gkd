@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +22,7 @@ import li.songe.gkd.data.AppInfo
 import li.songe.gkd.data.RawSubscription
 import li.songe.gkd.store.blockMatchAppListFlow
 import li.songe.gkd.ui.style.appItemPadding
+import li.songe.gkd.util.mapState
 
 
 @Composable
@@ -45,7 +48,7 @@ fun SubsAppCard(
                 .weight(1f),
             verticalArrangement = Arrangement.Center
         ) {
-            AppNameText(appInfo = appInfo, fallbackName = rawApp.name)
+            AppNameText(appId = rawApp.id, appInfo = appInfo, fallbackName = rawApp.name)
             if (rawApp.groups.isNotEmpty()) {
                 val enableDesc = when (enableSize) {
                     null -> "${rawApp.groups.size}组规则"
@@ -64,15 +67,7 @@ fun SubsAppCard(
                 )
             }
         }
-        if (blockMatchAppListFlow.collectAsStateWithLifecycle().value.contains(rawApp.id)) {
-            PerfIcon(
-                modifier = Modifier
-                    .padding(2.dp)
-                    .size(20.dp),
-                imageVector = PerfIcon.Block,
-                tint = MaterialTheme.colorScheme.secondary,
-            )
-        }
+        BlockMatchIcon(appId = rawApp.id)
         PerfSwitch(
             key = rawApp.id,
             checked = if (switchEnabled) {
@@ -82,6 +77,23 @@ fun SubsAppCard(
             },
             onCheckedChange = onValueChange,
             enabled = switchEnabled,
+        )
+    }
+}
+
+@Composable
+private fun BlockMatchIcon(appId: String) {
+    val scope = rememberCoroutineScope()
+    val blocked = remember(appId, scope) {
+        blockMatchAppListFlow.mapState(scope) { it.contains(appId) }
+    }.collectAsStateWithLifecycle().value
+    if (blocked) {
+        PerfIcon(
+            modifier = Modifier
+                .padding(2.dp)
+                .size(20.dp),
+            imageVector = PerfIcon.Block,
+            tint = MaterialTheme.colorScheme.secondary,
         )
     }
 }

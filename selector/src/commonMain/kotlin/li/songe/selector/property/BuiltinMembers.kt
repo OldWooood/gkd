@@ -241,6 +241,10 @@ internal object BuiltinMembers {
             BuiltinInvocation.Unsupported
         }
 
+    private val methodsByScopeAndName: Map<Pair<BuiltinScope, String>, List<BuiltinMethod>> by lazy {
+        methods.groupBy { it.receiver to it.name }
+    }
+
     fun invoke(
         receiver: Any,
         name: String,
@@ -249,19 +253,14 @@ internal object BuiltinMembers {
     ): BuiltinInvocation {
         val scope = if (global) BuiltinScope.Global else receiver.scope()
             ?: return BuiltinInvocation.Unsupported
-        var hasNamedMethod = false
-        for (method in methods) {
-            if (method.receiver != scope || method.name != name) continue
-            hasNamedMethod = true
+        val namedMethods = methodsByScopeAndName[scope to name]
+            ?: return BuiltinInvocation.Unsupported
+        for (method in namedMethods) {
             if (method.accepts(arguments)) {
                 return BuiltinInvocation.Value(method.evaluate(receiver, arguments))
             }
         }
-        return if (hasNamedMethod) {
-            BuiltinInvocation.Value(null)
-        } else {
-            BuiltinInvocation.Unsupported
-        }
+        return BuiltinInvocation.Value(null)
     }
 
     fun isShortCircuitOr(name: String, receiver: Any?): Boolean =
@@ -280,10 +279,20 @@ internal object BuiltinMembers {
             return arguments.all { it == null || it.scope() != null }
         }
         return signatures.any { signature ->
-            signature.params.size == arguments.size &&
-                    signature.params.indices.all { index ->
-                        arguments[index]?.scope() == signature.params[index]
+            if (signature.params.size != arguments.size) {
+                false
+            } else {
+                var index = 0
+                var accepted = true
+                while (index < signature.params.size) {
+                    if (arguments[index]?.scope() != signature.params[index]) {
+                        accepted = false
+                        break
                     }
+                    index++
+                }
+                accepted
+            }
         }
     }
 
@@ -295,7 +304,9 @@ internal object BuiltinMembers {
         BuiltinMethodId.BooleanIfElse -> if (receiver as Boolean) args[0] else args[1]
         BuiltinMethodId.IntToString -> when (args.size) {
             0 -> (receiver as Int).toString()
-            else -> (args[0] as Int).takeIf { it in 2..36 }?.let((receiver as Int)::toString)
+            else -> (args[0] as Int).takeIf { it in 2..36 }?.let { radix ->
+                (receiver as Int).toString(radix)
+            }
         }
 
         BuiltinMethodId.IntPlus -> (receiver as Int) + (args[0] as Int)

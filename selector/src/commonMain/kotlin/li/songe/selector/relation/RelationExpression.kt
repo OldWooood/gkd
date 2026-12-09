@@ -15,9 +15,10 @@ internal class TupleExpression(
     override val minOffset = (numbers.firstOrNull() ?: 1) - 1
     override val maxOffset = numbers.lastOrNull()?.minus(1)
 
-    private val indexes = numbers.map { it - 1 }
+    private val indexes = IntArray(numbers.size) { numbers[it] - 1 }
 
-    override fun checkOffset(offset: Int): Boolean = indexes.binarySearch(offset) >= 0
+    override fun checkOffset(offset: Int): Boolean =
+        indexes.binarySearch(offset) >= 0
 }
 
 /** Represents the sequence `an+b`. */

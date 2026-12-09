@@ -13,7 +13,7 @@ import li.songe.gkd.util.OnSimpleLife
 import li.songe.gkd.util.mapState
 import li.songe.selector.createDefaultSelectorTypeModel
 import kotlin.contracts.contract
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 
 context(context: OnSimpleLife)
 fun useEnabledA11yServicesFlow(): StateFlow<Set<ComponentName>> {
@@ -72,12 +72,15 @@ fun AccessibilityNodeInfo.getVid(): CharSequence? {
 const val MAX_CHILD_SIZE = 512
 const val MAX_DESCENDANTS_SIZE = 4096
 
-private val nodeTimeCache = ConcurrentHashMap<AccessibilityNodeInfo, Long>()
+private val nodeTimeCache = Collections.synchronizedMap(
+    object : LinkedHashMap<AccessibilityNodeInfo, Long>(MAX_DESCENDANTS_SIZE, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<AccessibilityNodeInfo, Long>,
+        ): Boolean = size > MAX_DESCENDANTS_SIZE
+    }
+)
 
 fun AccessibilityNodeInfo.setGeneratedTime(): AccessibilityNodeInfo {
-    if (nodeTimeCache.size >= MAX_DESCENDANTS_SIZE) {
-        nodeTimeCache.clear()
-    }
     nodeTimeCache[this] = System.currentTimeMillis()
     return this
 }

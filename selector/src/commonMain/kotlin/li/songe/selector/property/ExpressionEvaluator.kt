@@ -9,7 +9,38 @@ private class EvaluationFrame(
     var state: Int = 0,
 )
 
+private const val MAX_RECURSIVE_EXPR_DEPTH = 32
+
 internal fun <T : Any> PropertyExpression.evaluate(
+    context: MatchContext<T>,
+    adapter: NodeAdapter<T>,
+): Boolean = evaluateProperty(this, context, adapter, 0)
+
+private fun <T : Any> evaluateProperty(
+    expression: PropertyExpression,
+    context: MatchContext<T>,
+    adapter: NodeAdapter<T>,
+    depth: Int,
+): Boolean {
+    if (depth > MAX_RECURSIVE_EXPR_DEPTH) {
+        return expression.evaluateWithStack(context, adapter)
+    }
+    return when (expression) {
+        is ComparisonExpression -> expression.match(context, adapter)
+        is NotExpression -> !evaluateProperty(expression.expression, context, adapter, depth + 1)
+        is LogicalExpression -> when (expression.operator) {
+            LogicalOperator.And ->
+                evaluateProperty(expression.left, context, adapter, depth + 1) &&
+                    evaluateProperty(expression.right, context, adapter, depth + 1)
+
+            LogicalOperator.Or ->
+                evaluateProperty(expression.left, context, adapter, depth + 1) ||
+                    evaluateProperty(expression.right, context, adapter, depth + 1)
+        }
+    }
+}
+
+private fun <T : Any> PropertyExpression.evaluateWithStack(
     context: MatchContext<T>,
     adapter: NodeAdapter<T>,
 ): Boolean {

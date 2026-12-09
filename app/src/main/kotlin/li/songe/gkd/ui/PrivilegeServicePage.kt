@@ -18,9 +18,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -28,11 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import li.songe.gkd.priv.privilegeContextFlow
 import li.songe.gkd.priv.privilegeDesiredEnabledFlow
 import li.songe.gkd.priv.shizuku.ShizukuPrivilegeController
+import li.songe.gkd.priv.shizuku.ShizukuState
 import li.songe.gkd.ui.component.AppAlertDialog
 import li.songe.gkd.ui.component.PerfIcon
 import li.songe.gkd.ui.component.PerfIconButton
@@ -52,14 +56,17 @@ fun PrivilegeServicePage() {
     val scope = rememberCoroutineScope()
     val privilegeContext by privilegeContextFlow.collectAsStateWithLifecycle()
     val desired by privilegeDesiredEnabledFlow.collectAsStateWithLifecycle()
-    var shizukuState by remember { mutableStateOf(ShizukuPrivilegeController.state()) }
+    var shizukuRefreshTick by remember { mutableIntStateOf(0) }
+    val shizukuState by produceState<ShizukuState?>(
+        initialValue = null,
+        privilegeContext,
+        shizukuRefreshTick,
+    ) {
+        value = withContext(Dispatchers.IO) { ShizukuPrivilegeController.state() }
+    }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var showInfoDialog by remember { mutableStateOf(false) }
-
-    LaunchedEffect(privilegeContext) {
-        shizukuState = ShizukuPrivilegeController.state()
-    }
 
     if (showInfoDialog) {
         PrivilegeServiceInfoDialog(onDismissRequest = { showInfoDialog = false })
@@ -120,17 +127,18 @@ fun PrivilegeServicePage() {
                 color = MaterialTheme.colorScheme.primary,
             )
             StatusCard(
-                title = shizukuState.message,
+                title = shizukuState?.message ?: "检测中…",
                 desc = buildString {
-                    if (shizukuState.uid != null) {
-                        append("uid=${shizukuState.uid}")
+                    if (shizukuState?.uid != null) {
+                        append("uid=${shizukuState?.uid}")
                     }
-                    if (shizukuState.version != null) {
+                    if (shizukuState?.version != null) {
                         if (isNotEmpty()) append("  ")
-                        append("version=${shizukuState.version}")
+                        append("version=${shizukuState?.version}")
                     }
                 }.takeIf { it.isNotEmpty() } ?: "未检测到 Shizuku 运行信息",
-                error = !shizukuState.available || !shizukuState.authorized,
+                error = shizukuState != null &&
+                    (!shizukuState!!.available || !shizukuState!!.authorized),
             )
 
             errorText?.let { text ->
@@ -149,7 +157,7 @@ fun PrivilegeServicePage() {
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            if (shizukuState.available && !shizukuState.authorized) {
+            if (shizukuState?.available == true && shizukuState?.authorized == false) {
                 Button(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !busy,
@@ -157,9 +165,10 @@ fun PrivilegeServicePage() {
                         scope.launch {
                             busy = true
                             try {
-                                shizukuState = ShizukuPrivilegeController.requestAuthorization()
+                                ShizukuPrivilegeController.requestAuthorization()
                             } finally {
                                 busy = false
+                                shizukuRefreshTick++
                             }
                         }
                     },
@@ -170,7 +179,7 @@ fun PrivilegeServicePage() {
             if (privilegeContext == null) {
                 Button(
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy && shizukuState.authorized,
+                    enabled = !busy && shizukuState?.authorized == true,
                     onClick = {
                         scope.launch {
                             busy = true
@@ -181,7 +190,7 @@ fun PrivilegeServicePage() {
                                 errorText = e.message ?: e.javaClass.name
                             } finally {
                                 busy = false
-                                shizukuState = ShizukuPrivilegeController.state()
+                                shizukuRefreshTick++
                             }
                         }
                     },
@@ -202,7 +211,7 @@ fun PrivilegeServicePage() {
             TextButton(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = throttle {
-                    shizukuState = ShizukuPrivilegeController.state()
+                    shizukuRefreshTick++
                 },
             ) {
                 Text(text = "刷新状态")

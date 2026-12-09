@@ -34,6 +34,7 @@ import li.songe.gkd.ui.share.LocalMainViewModel
 import li.songe.gkd.ui.style.getJson5AnnotatedString
 import li.songe.gkd.util.copyText
 import li.songe.gkd.util.throttle
+import li.songe.gkd.util.toJson5String
 
 @Composable
 fun RuleGroupDialog(
@@ -46,18 +47,19 @@ fun RuleGroupDialog(
 ) {
     val mainVm = LocalMainViewModel.current
     val scrollState = rememberScrollState()
+    val groupText = remember(group) { toJson5String(group) }
     val textState = remember {
         mutableStateOf(
-            group.cacheStr.run {
+            groupText.run {
                 // 优化: 大字符串第一次显示卡顿
                 if (length > 1000) substring(0, 1000) else this
             }
         )
     }
-    LaunchedEffect(group.cacheStr) {
+    LaunchedEffect(groupText) {
         delay(50)
-        if (group.cacheStr.length != textState.value.length) {
-            textState.value = group.cacheStr
+        if (groupText.length != textState.value.length) {
+            textState.value = groupText
         }
     }
     val darkTheme = LocalDarkTheme.current
@@ -104,7 +106,7 @@ fun RuleGroupDialog(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .clickable(onClick = throttle {
-                            copyText(group.cacheStr)
+                            copyText(groupText)
                         })
                         .padding(4.dp)
                         .size(24.dp),
@@ -112,7 +114,7 @@ fun RuleGroupDialog(
                     tint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.75f),
                 )
                 Text(
-                    text = group.cacheStr.length.toString(),
+                    text = groupText.length.toString(),
                     modifier = Modifier
                         .padding(end = 4.dp, bottom = 4.dp)
                         .align(Alignment.BottomEnd)

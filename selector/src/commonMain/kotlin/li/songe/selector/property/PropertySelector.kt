@@ -1,6 +1,7 @@
 package li.songe.selector.property
 
 import li.songe.selector.FastQuery
+import li.songe.selector.LogicalOperator
 import li.songe.selector.MatchContext
 import li.songe.selector.NodeAdapter
 
@@ -30,20 +31,43 @@ internal class PropertySelector(
         context: MatchContext<T>,
         adapter: NodeAdapter<T>,
     ): Boolean {
-        return matchName(context.current, adapter) &&
-                filters.all { it.evaluate(context, adapter) }
+        if (!matchName(context.current, adapter)) return false
+        var index = 0
+        while (index < filters.size) {
+            if (!filters[index].evaluate(context, adapter)) return false
+            index++
+        }
+        return true
     }
 
     val fastQueryList: List<FastQuery>? by lazy {
-        when (val expression = filters.firstOrNull()) {
-            is ComparisonExpression -> expToFastQuery(expression)?.let(::listOf)
-            is LogicalExpression -> {
-                val expressions = expression.collectOrFastQueryExpressions() ?: return@lazy null
-                expressions.map { expToFastQuery(it) ?: return@lazy null }
-            }
+        // 任一过滤器都是必要条件: And 子树逐叶收集必要条件, Or 子树全部可转时收集全部替代项
+        val result = mutableListOf<FastQuery>()
 
-            else -> null
+        fun collect(expression: PropertyExpression) {
+            when (expression) {
+                is ComparisonExpression -> expToFastQuery(expression)?.let { result.add(it) }
+                is LogicalExpression -> when (expression.operator) {
+                    LogicalOperator.And -> {
+                        collect(expression.left)
+                        collect(expression.right)
+                    }
+
+                    LogicalOperator.Or -> {
+                        val orExpressions = expression.collectOrFastQueryExpressions()
+                        val converted = orExpressions?.map { expToFastQuery(it) }
+                        if (converted != null && converted.all { it != null }) {
+                            converted.filterNotNull().forEach { result.add(it) }
+                        }
+                    }
+                }
+
+                is NotExpression -> Unit
+            }
         }
+
+        filters.forEach { collect(it) }
+        result.ifEmpty { null }
     }
 
     val usesPreviousContext: Boolean = filters.any(PropertyExpression::usesPreviousContext)

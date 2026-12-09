@@ -14,12 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import io.ktor.client.call.body
-import io.ktor.client.plugins.onDownload
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsChannel
-import io.ktor.util.cio.writeChannel
-import io.ktor.utils.io.copyAndClose
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +34,8 @@ import kotlin.time.Duration.Companion.days
 
 private val UPDATE_URL: String
     get() = UpdateChannelOption.objects.findOption(storeFlow.value.updateChannel).url
+
+private const val MAX_UPDATE_JSON_BYTES = 1024 * 1024
 
 @Serializable
 data class NewVersion(
@@ -85,7 +82,9 @@ class UpdateStatus(val scope: CoroutineScope) {
             if (!NetworkUtils.isAvailable()) {
                 error("网络不可用")
             }
-            val newVersion = client.get(UPDATE_URL).body<NewVersion>()
+            val newVersion = json.decodeFromString<NewVersion>(
+                downloadText(UPDATE_URL, MAX_UPDATE_JSON_BYTES).text
+            )
             if (newVersion.versionCode <= META.versionCode) {
                 if (manual) toast("暂无更新")
                 return@launchTry
@@ -105,23 +104,52 @@ class UpdateStatus(val scope: CoroutineScope) {
         }
         downloadJob = scope.launch(Dispatchers.IO) {
             try {
-                val channel =
-                    client.get(URI(UPDATE_URL).resolve(newVersion.downloadUrl).toString()) {
-                        onDownload { bytesSentTotal, _ ->
-                            val downloadStatus = downloadStatusFlow.value
-                            if (downloadStatus is LoadStatus.Loading) {
-                                downloadStatusFlow.value = LoadStatus.Loading(
-                                    bytesSentTotal.toFloat() / (newVersion.fileSize)
-                                )
-                            } else if (downloadStatus is LoadStatus.Failure) {
-                                // 提前终止下载
-                                downloadJob?.cancel()
-                            }
+                var lastProgressPercent = -1
+                var lastProgressTime = 0L
+                val copiedBytes = downloadToFile(
+                    url = URI(UPDATE_URL).resolve(newVersion.downloadUrl).toString(),
+                    target = apkFile,
+                ) { bytesSentTotal ->
+                    val downloadStatus = downloadStatusFlow.value
+                    if (downloadStatus is LoadStatus.Loading) {
+                        val percent = if (newVersion.fileSize > 0) {
+                            (bytesSentTotal * 100 / newVersion.fileSize).toInt()
+                        } else {
+                            -1
                         }
-                    }.bodyAsChannel()
+                        val now = System.currentTimeMillis()
+                        if (percent != lastProgressPercent && percent >= 0 ||
+                            now - lastProgressTime >= 250
+                        ) {
+                            lastProgressPercent = percent
+                            lastProgressTime = now
+                            downloadStatusFlow.value = LoadStatus.Loading(
+                                if (newVersion.fileSize > 0) {
+                                    bytesSentTotal.toFloat() / newVersion.fileSize
+                                } else {
+                                    0f
+                                }
+                            )
+                        }
+                    } else if (downloadStatus is LoadStatus.Failure) {
+                        // 提前终止下载
+                        throw CancellationException("终止下载")
+                    }
+                }
                 if (downloadStatusFlow.value is LoadStatus.Loading) {
-                    channel.copyAndClose(apkFile.writeChannel())
-                    downloadStatusFlow.value = LoadStatus.Success(apkFile)
+                    val downloadedSize = apkFile.length()
+                    if (newVersion.fileSize > 0 &&
+                        (copiedBytes != newVersion.fileSize || downloadedSize != newVersion.fileSize)
+                    ) {
+                        apkFile.delete()
+                        downloadStatusFlow.value = LoadStatus.Failure(
+                            Exception(
+                                "下载文件大小不匹配: 期望 ${newVersion.fileSize}, 实际 $downloadedSize"
+                            )
+                        )
+                    } else {
+                        downloadStatusFlow.value = LoadStatus.Success(apkFile)
+                    }
                 }
             } catch (e: Exception) {
                 if (downloadStatusFlow.value is LoadStatus.Loading) {

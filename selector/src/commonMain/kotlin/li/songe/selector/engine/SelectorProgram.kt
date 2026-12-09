@@ -25,18 +25,21 @@ internal class SelectorProgram private constructor(
     val fastQueryList: List<FastQuery>,
     val isMatchRoot: Boolean,
 ) {
+    private val instructionCount: Int = code.size / INSTRUCTION_SIZE
+
     fun <T : Any> match(
         context: MatchContext<T>,
         adapter: NodeAdapter<T>,
         options: MatchOptions,
+        session: MatchSession? = null,
     ): T? {
         var programCounter = 0
         var result: T? = null
-        while (programCounter < code.size / INSTRUCTION_SIZE) {
+        while (programCounter < instructionCount) {
             val base = programCounter * INSTRUCTION_SIZE
             val operand = code[base + 1]
             when (code[base]) {
-                MATCH_UNIT -> result = units[operand].match(context, adapter, options)
+                MATCH_UNIT -> result = units[operand].match(context, adapter, options, session)
                 NOT -> result = if (result == null) context.current else null
                 AND_ENTER -> if (result == null) {
                     programCounter = code[base + 2]
@@ -64,7 +67,7 @@ internal class SelectorProgram private constructor(
         val leftResults = mutableListOf<SelectorMatch<T>>()
         var programCounter = 0
         var result: SelectorMatch<T>? = null
-        while (programCounter < code.size / INSTRUCTION_SIZE) {
+        while (programCounter < instructionCount) {
             val base = programCounter * INSTRUCTION_SIZE
             val operand = code[base + 1]
             when (code[base]) {

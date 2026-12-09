@@ -1,7 +1,9 @@
 package li.songe.gkd.util
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -57,10 +59,11 @@ fun throttle(
     fn: (() -> Unit),
 ): (() -> Unit) {
     val timer = remember { ThrottleTimer() }
-    return remember(fn) {
+    val currentFn by rememberUpdatedState(fn)
+    return remember(timer) {
         {
             if (timer.expired()) {
-                fn.invoke()
+                currentFn.invoke()
             }
         }
     }
@@ -71,10 +74,11 @@ fun <T> throttle(
     fn: ((T) -> Unit),
 ): ((T) -> Unit) {
     val timer = remember { ThrottleTimer() }
-    return remember(fn) {
+    val currentFn by rememberUpdatedState(fn)
+    return remember(timer) {
         {
             if (timer.expired()) {
-                fn.invoke(it)
+                currentFn.invoke(it)
             }
         }
     }

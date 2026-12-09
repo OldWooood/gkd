@@ -3,16 +3,14 @@ package li.songe.gkd.ui.app
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.flow.MutableStateFlow
+import li.songe.gkd.a11y.accessRestrictedSettingsShowFlow
 import li.songe.gkd.service.A11yService
 import li.songe.gkd.ui.PrivilegeServiceRoute
 import li.songe.gkd.ui.component.AppAlertDialog
 import li.songe.gkd.ui.component.TermsAcceptDialog
 import li.songe.gkd.ui.share.LocalMainViewModel
-import li.songe.gkd.util.toast
 
 @Composable
 fun AppOverlayHost() {
@@ -33,25 +31,12 @@ fun AppOverlayHost() {
     }
 }
 
-val accessRestrictedSettingsShowFlow = MutableStateFlow(false)
-
 @Composable
 private fun AccessRestrictedSettingsDlg() {
     val a11yRunning by A11yService.isRunning.collectAsStateWithLifecycle()
-    LaunchedEffect(a11yRunning) {
-        if (a11yRunning) {
-            accessRestrictedSettingsShowFlow.value = false
-        }
-    }
     val accessRestrictedSettingsShow by accessRestrictedSettingsShowFlow.collectAsStateWithLifecycle()
     val mainVm = LocalMainViewModel.current
     val isPrivilegeServicePage = mainVm.topRoute is PrivilegeServiceRoute
-    LaunchedEffect(isPrivilegeServicePage, accessRestrictedSettingsShow) {
-        if (isPrivilegeServicePage && accessRestrictedSettingsShow && !a11yRunning) {
-            toast("请重新授权以解除限制")
-            accessRestrictedSettingsShowFlow.value = false
-        }
-    }
     if (accessRestrictedSettingsShow && !isPrivilegeServicePage && !a11yRunning) {
         AppAlertDialog(
             title = {

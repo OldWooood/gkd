@@ -34,7 +34,7 @@ class MutexState() {
         }
     }
 
-    suspend inline fun withStateLock(block: () -> Unit): Unit = mutex.withLock {
+    suspend inline fun withStateLock(block: suspend () -> Unit): Unit = mutex.withLock {
         intState.update { it + 1 }
         try {
             block()
@@ -43,7 +43,7 @@ class MutexState() {
         }
     }
 
-    suspend inline fun whenUnLock(block: () -> Unit) {
+    suspend inline fun whenUnLock(block: suspend () -> Unit) {
         if (mutex.isLocked) return
         withStateLock(block)
     }

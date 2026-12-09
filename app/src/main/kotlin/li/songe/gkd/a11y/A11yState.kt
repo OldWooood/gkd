@@ -24,6 +24,7 @@ import li.songe.gkd.store.actionCountFlow
 import li.songe.gkd.store.checkAppBlockMatch
 import li.songe.gkd.util.LogUtils
 import li.songe.gkd.util.PKG_FLAGS
+import li.songe.gkd.ui.share.Loadable
 import li.songe.gkd.util.RuleSummary
 import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.ruleSummaryFlow
@@ -55,6 +56,9 @@ data class TopActivity(
         return appId == cn.packageName && activityId == cn.className
     }
 }
+
+// 无障碍开启/重启失败事件置 true, 服务连接事件与 UI 消失动作置 false
+val accessRestrictedSettingsShowFlow = MutableStateFlow(false)
 
 val topActivityFlow = MutableStateFlow(TopActivity())
 private var lastValidActivity: TopActivity = topActivityFlow.value
@@ -169,7 +173,7 @@ fun updateTopActivity(
     lastValidActivity = oldActivity
     lastActivityUpdateTime = t
     val topActivity = topActivityFlow.value
-    val ruleSummary = ruleSummaryFlow.value
+    val ruleSummary = (ruleSummaryFlow.value as? Loadable.Ready)?.value ?: RuleSummary()
     val topChanged = idChanged || oldActivityRule.topActivity != topActivity
     val ruleChanged = oldActivityRule.ruleSummary !== ruleSummary
     if (topChanged || ruleChanged) {

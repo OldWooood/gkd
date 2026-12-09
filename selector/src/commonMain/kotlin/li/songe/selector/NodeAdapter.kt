@@ -1,5 +1,6 @@
 package li.songe.selector
 
+import li.songe.selector.engine.MatchSession
 import li.songe.selector.relation.RelationExpression
 
 /** A relation traversal result and its zero-based offset in the unfiltered traversal order. */
@@ -12,8 +13,14 @@ internal fun <T : Any> NodeAdapter<T>.getFastQueryDescendantsExcludingSelf(
     node: T,
     fastQueryList: List<FastQuery>,
 ): Sequence<T> = sequence {
-    val sourceKey = getNodeKey(node)
+    var sourceKey: Any? = null
+    var sourceKeyComputed = false
     for (candidate in getFastQueryDescendants(node, fastQueryList)) {
+        if (candidate == node) continue
+        if (!sourceKeyComputed) {
+            sourceKey = getNodeKey(node)
+            sourceKeyComputed = true
+        }
         if (getNodeKey(candidate) != sourceKey) yield(candidate)
     }
 }
@@ -67,15 +74,16 @@ public abstract class NodeAdapter<T : Any> {
 
     public open fun getDescendants(node: T): Sequence<T> = sequence {
         val visitedKeys = mutableSetOf(getNodeKey(node))
-        val stack = getChildren(node).toMutableList()
-        stack.reverse()
+        val stack = ArrayList<T>()
+        for (index in getChildCount(node) - 1 downTo 0) {
+            getChild(node, index)?.let { stack.add(it) }
+        }
         while (stack.isNotEmpty()) {
             val top = stack.removeAt(stack.lastIndex)
             if (!visitedKeys.add(getNodeKey(top))) continue
             yield(top)
-            val children = getChildren(top).toMutableList()
-            for (index in children.lastIndex downTo 0) {
-                stack.add(children[index])
+            for (index in getChildCount(top) - 1 downTo 0) {
+                getChild(top, index)?.let { stack.add(it) }
             }
         }
     }
@@ -85,9 +93,11 @@ public abstract class NodeAdapter<T : Any> {
         relationExpression: RelationExpression,
     ): Sequence<TraversalCandidate<T>> = sequence {
         val childCount = getChildCount(node)
+        val maxOffset = relationExpression.maxOffset
+        val matchAll = relationExpression.matchesAllOffsets
         for (offset in 0 until childCount) {
-            if (relationExpression.maxOffset?.let { offset > it } == true) return@sequence
-            if (relationExpression.checkOffset(offset)) {
+            if (maxOffset != null && offset > maxOffset) return@sequence
+            if (matchAll || relationExpression.checkOffset(offset)) {
                 getChild(node, offset)?.let { child ->
                     yield(TraversalCandidate(child, offset))
                 }
@@ -99,16 +109,19 @@ public abstract class NodeAdapter<T : Any> {
         node: T,
         relationExpression: RelationExpression,
     ): Sequence<TraversalCandidate<T>> = sequence {
-        val visitedKeys = mutableSetOf(getNodeKey(node))
+        val maxOffset = relationExpression.maxOffset
+        val matchAll = relationExpression.matchesAllOffsets
+        // 有界偏移下循环必然终止，无需 visited 集防环
+        val visitedKeys = if (maxOffset == null) mutableSetOf(getNodeKey(node)) else null
         var parent = getParent(node) ?: return@sequence
         var offset = 0
         while (true) {
-            if (!visitedKeys.add(getNodeKey(parent))) return@sequence
-            if (relationExpression.checkOffset(offset)) {
+            if (visitedKeys != null && !visitedKeys.add(getNodeKey(parent))) return@sequence
+            if (matchAll || relationExpression.checkOffset(offset)) {
                 yield(TraversalCandidate(parent, offset))
             }
             offset++
-            if (relationExpression.maxOffset?.let { offset > it } == true) return@sequence
+            if (maxOffset != null && offset > maxOffset) return@sequence
             parent = getParent(parent) ?: return@sequence
         }
     }
@@ -124,9 +137,11 @@ public abstract class NodeAdapter<T : Any> {
             getChild(parent, index)?.let { getNodeKey(it) == nodeKey } == true
         } ?: -1
         if (nodeIndex < 0) return@sequence
+        val maxOffset = relationExpression.maxOffset
+        val matchAll = relationExpression.matchesAllOffsets
         for (offset in 0 until nodeIndex) {
-            if (relationExpression.maxOffset?.let { offset > it } == true) break
-            if (relationExpression.checkOffset(offset)) {
+            if (maxOffset != null && offset > maxOffset) break
+            if (matchAll || relationExpression.checkOffset(offset)) {
                 getChild(parent, nodeIndex - offset - 1)?.let { sibling ->
                     yield(TraversalCandidate(sibling, offset))
                 }
@@ -145,10 +160,12 @@ public abstract class NodeAdapter<T : Any> {
             getChild(parent, index)?.let { getNodeKey(it) == nodeKey } == true
         } ?: -1
         if (nodeIndex < 0) return@sequence
+        val maxOffset = relationExpression.maxOffset
+        val matchAll = relationExpression.matchesAllOffsets
         for (index in nodeIndex + 1 until childCount) {
             val offset = index - nodeIndex - 1
-            if (relationExpression.maxOffset?.let { offset > it } == true) break
-            if (relationExpression.checkOffset(offset)) {
+            if (maxOffset != null && offset > maxOffset) break
+            if (matchAll || relationExpression.checkOffset(offset)) {
                 getChild(parent, index)?.let { sibling ->
                     yield(TraversalCandidate(sibling, offset))
                 }
@@ -161,12 +178,14 @@ public abstract class NodeAdapter<T : Any> {
         relationExpression: RelationExpression,
     ): Sequence<TraversalCandidate<T>> = sequence {
         var offset = 0
+        val maxOffset = relationExpression.maxOffset
+        val matchAll = relationExpression.matchesAllOffsets
         for (descendant in getDescendants(node)) {
-            if (relationExpression.checkOffset(offset)) {
+            if (matchAll || relationExpression.checkOffset(offset)) {
                 yield(TraversalCandidate(descendant, offset))
             }
             offset++
-            if (relationExpression.maxOffset?.let { offset > it } == true) return@sequence
+            if (maxOffset != null && offset > maxOffset) return@sequence
         }
     }
 
@@ -186,9 +205,13 @@ public abstract class NodeAdapter<T : Any> {
     public open fun getFastQueryDescendants(
         node: T,
         fastQueryList: List<FastQuery>,
-    ): Sequence<T> = getDescendants(node).filter { candidate ->
-        fastQueryList.any { query ->
-            query.acceptValue(getAttr(candidate, query.attributeName))
+    ): Sequence<T> {
+        val queriesByAttribute = fastQueryList.groupBy { it.attributeName }
+        return getDescendants(node).filter { candidate ->
+            queriesByAttribute.any { (attributeName, queries) ->
+                val value = getAttr(candidate, attributeName)
+                queries.any { query -> query.acceptValue(value) }
+            }
         }
     }
 
@@ -207,8 +230,9 @@ public abstract class NodeAdapter<T : Any> {
         selector: Selector,
         options: MatchOptions = MatchOptions.default,
     ): Sequence<T> = sequence {
+        val session = MatchSession()
         queryDescendants(node, selector, options).forEach { childNode ->
-            selector.match(childNode, this@NodeAdapter, options)?.let { target ->
+            selector.match(childNode, this@NodeAdapter, options, session)?.let { target ->
                 yield(target)
             }
         }

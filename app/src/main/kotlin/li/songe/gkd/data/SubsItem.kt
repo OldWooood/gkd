@@ -26,6 +26,8 @@ data class SubsItem(
     @ColumnInfo(name = "enable_update") val enableUpdate: Boolean = true,
     @ColumnInfo(name = "order") val order: Int,
     @ColumnInfo(name = "update_url") val updateUrl: String? = null,
+    @ColumnInfo(name = "etag") val etag: String? = null,
+    @ColumnInfo(name = "last_modified") val lastModified: String? = null,
 ) {
 
     val mtimeStr by lazy { mtime.format("yyyy-MM-dd HH:mm:ss") }
@@ -54,7 +56,19 @@ data class SubsItem(
         fun query(): Flow<List<SubsItem>>
 
         @Query("SELECT * FROM subs_item ORDER BY `order`")
-        fun queryAll(): List<SubsItem>
+        suspend fun queryAll(): List<SubsItem>
+
+        @Query("SELECT * FROM subs_item WHERE id=:id")
+        suspend fun queryById(id: Long): SubsItem?
+
+        @Query("SELECT * FROM subs_item WHERE update_url=:updateUrl")
+        suspend fun queryByUpdateUrl(updateUrl: String): SubsItem?
+
+        @Query("SELECT MAX(`order`) FROM subs_item")
+        suspend fun queryMaxOrder(): Int?
+
+        @Query("UPDATE subs_item SET etag=:etag, last_modified=:lastModified WHERE id=:id")
+        suspend fun updateConditionalHeaders(id: Long, etag: String?, lastModified: String?): Int
 
         @Query("DELETE FROM subs_item WHERE id IN (:ids)")
         suspend fun deleteById(vararg ids: Long): Int

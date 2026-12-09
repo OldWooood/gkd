@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -68,8 +69,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 val latestInsets = TopAppBarDefaults.windowInsets
                 val density = LocalDensity.current
-                if (latestInsets.getTop(density) > topBarWindowInsets.getTop(density)) {
-                    topBarWindowInsets = FixedWindowInsets(latestInsets)
+                SideEffect {
+                    if (latestInsets.getTop(density) > topBarWindowInsets.getTop(density)) {
+                        topBarWindowInsets = FixedWindowInsets(latestInsets)
+                    }
                 }
                 AppRoot()
                 LaunchedEffect(null) {

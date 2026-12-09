@@ -5,6 +5,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.DeleteTable
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
@@ -17,6 +18,10 @@ import li.songe.gkd.util.getShowActivityId
 @Serializable
 @Entity(
     tableName = "action_log",
+    indices = [
+        Index(value = ["subs_id", "id"]),
+        Index(value = ["app_id", "id"]),
+    ],
 )
 data class ActionLog(
     @PrimaryKey(autoGenerate = true) @ColumnInfo(name = "id") val id: Int = 0,
@@ -113,13 +118,13 @@ data class ActionLog(
         )
         suspend fun deleteKeepLatest(): Int
 
-        @Query("SELECT DISTINCT app_id FROM action_log ORDER BY id DESC")
+        @Query("SELECT app_id FROM action_log GROUP BY app_id ORDER BY MAX(id) DESC")
         fun queryLatestUniqueAppIds(): Flow<List<String>>
 
-        @Query("SELECT DISTINCT app_id FROM action_log WHERE subs_id=:subsItemId AND group_type=${SubsConfig.AppGroupType} ORDER BY id DESC")
+        @Query("SELECT app_id FROM action_log WHERE subs_id=:subsItemId AND group_type=${SubsConfig.AppGroupType} GROUP BY app_id ORDER BY MAX(id) DESC")
         fun queryLatestUniqueAppIds(subsItemId: Long): Flow<List<String>>
 
-        @Query("SELECT DISTINCT app_id FROM action_log WHERE subs_id=:subsItemId AND group_key=:globalGroupKey AND group_type=${SubsConfig.GlobalGroupType} ORDER BY id DESC")
+        @Query("SELECT app_id FROM action_log WHERE subs_id=:subsItemId AND group_key=:globalGroupKey AND group_type=${SubsConfig.GlobalGroupType} GROUP BY app_id ORDER BY MAX(id) DESC")
         fun queryLatestUniqueAppIds(subsItemId: Long, globalGroupKey: Int): Flow<List<String>>
     }
 }

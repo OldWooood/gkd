@@ -1,22 +1,22 @@
 package li.songe.gkd.ui
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import li.songe.gkd.MainViewModel
 import li.songe.gkd.data.AppConfig
 import li.songe.gkd.data.AppInfo
 import li.songe.gkd.data.RawSubscription
+import li.songe.gkd.data.SubsConfig
 import li.songe.gkd.db.DbSet
-import li.songe.gkd.store.blockMatchAppListFlow
 import li.songe.gkd.store.storeFlow
 import li.songe.gkd.ui.share.BaseViewModel
-import li.songe.gkd.ui.share.filterSubsApps
 import li.songe.gkd.ui.share.subsAppActionOrderMapState
 import li.songe.gkd.ui.share.useSubsAppFilter
 import li.songe.gkd.util.AppSortOption
@@ -24,9 +24,17 @@ import li.songe.gkd.util.appInfoMapFlow
 import li.songe.gkd.util.findOption
 import li.songe.gkd.util.getGroupEnable
 
+data class SubsAppListUiItem(
+    val app: RawSubscription.RawApp,
+    val appInfo: AppInfo?,
+    val appConfig: AppConfig?,
+    val enableSize: Int,
+)
+
 data class SubsAppListUiState(
-    val apps: List<RawSubscription.RawApp>,
+    val apps: List<SubsAppListUiItem>,
     val showAllApps: Boolean,
+    val switchEnabled: Boolean = true,
 )
 
 class SubsAppListVm(
@@ -48,67 +56,23 @@ class SubsAppListVm(
     private val debounceSearchStr = searchStrFlow.debounce(200)
     private val appActionOrderMapState = subsAppActionOrderMapState(route.subsItemId)
 
-    val appConfigMapState = appConfigsFlow.map { configs ->
-        configs.associateBy { it.appId }
-    }.stateLoadable()
-
-    val enableSizeMapState = subscription.buildUiState { rawSubscription ->
-        groupSubsConfigsFlow.map { groupSubsConfigs ->
-            val groupSubsConfigMap = groupSubsConfigs
-                .groupBy { it.appId }
-                .mapValues { entry -> entry.value.associateBy { it.groupKey } }
-            rawSubscription.apps.associate { rawApp ->
-                val enableSize = rawApp.groups.count { group ->
-                    getGroupEnable(
-                        group,
-                        groupSubsConfigMap[rawApp.id]?.get(group.key),
-                    )
-                }
-                rawApp.id to enableSize
-            }
-        }
-    }
-
-    val uiState = subscription.buildUiState(
-        initialValue = ::buildCurrentUiState,
-    ) { rawSubscription ->
+    val uiState = subscription.buildUiState { rawSubscription ->
         val sortedAppsFlow = useSubsAppFilter(
-            mainVm = mainVm,
             appsFlow = flowOf(rawSubscription.apps),
             appGroupType = { it.subsAppGroupType },
             sortType = { AppSortOption.objects.findOption(it.subsAppSort) },
             showBlockApps = { it.subsAppShowBlock },
             appActionOrderMapState = appActionOrderMapState,
         )
-        val filteredAppsFlow = combine(
+        combine(
             sortedAppsFlow,
             appInfoMapFlow,
             debounceSearchStr,
-        ) { list, appMap, searchStr ->
-            buildUiState(rawSubscription, list, appMap, searchStr)
-        }
-        filteredAppsFlow
-    }
-
-    private fun buildCurrentUiState(rawSubscription: RawSubscription): SubsAppListUiState {
-        val settings = storeFlow.value
-        val apps = filterSubsApps(
-            apps = rawSubscription.apps,
-            appMap = appInfoMapFlow.value,
-            settings = settings,
-            appActionOrderMap = appActionOrderMapState.value.value.orEmpty(),
-            appVisitOrderMap = mainVm.appVisitOrderMapState.value.value.orEmpty(),
-            blockSet = blockMatchAppListFlow.value,
-            appGroupType = { it.subsAppGroupType },
-            sortType = { AppSortOption.objects.findOption(it.subsAppSort) },
-            showBlockApps = { it.subsAppShowBlock },
-        )
-        return buildUiState(
-            rawSubscription = rawSubscription,
-            apps = apps,
-            appMap = appInfoMapFlow.value,
-            searchStr = searchStrFlow.value,
-        )
+            appConfigsFlow,
+            groupSubsConfigsFlow,
+        ) { apps, appMap, searchStr, appConfigs, groupSubsConfigs ->
+            buildUiState(rawSubscription, apps, appMap, searchStr, appConfigs, groupSubsConfigs)
+        }.flowOn(Dispatchers.Default)
     }
 
     private fun buildUiState(
@@ -116,38 +80,46 @@ class SubsAppListVm(
         apps: List<RawSubscription.RawApp>,
         appMap: Map<String, AppInfo>,
         searchStr: String,
+        appConfigs: List<AppConfig>,
+        groupSubsConfigs: List<SubsConfig>,
     ): SubsAppListUiState {
         val filteredApps = if (searchStr.isBlank()) {
             apps
         } else {
-            val results = mutableListOf<RawSubscription.RawApp>()
-            val remainingApps = apps.toMutableList()
-            //1. 搜索已安装应用名称
-            remainingApps.toList().apply { remainingApps.clear() }.forEach { app ->
-                if (appMap[app.id]?.name?.contains(searchStr, true) == true) {
-                    results.add(app)
-                } else {
-                    remainingApps.add(app)
+            val byInstalledName = mutableListOf<RawSubscription.RawApp>()
+            val byRawName = mutableListOf<RawSubscription.RawApp>()
+            val byId = mutableListOf<RawSubscription.RawApp>()
+            for (app in apps) {
+                val appInfo = appMap[app.id]
+                when {
+                    appInfo?.name?.contains(searchStr, true) == true ->
+                        byInstalledName.add(app)
+
+                    appInfo == null && app.name?.contains(searchStr, true) == true ->
+                        byRawName.add(app)
+
+                    app.id.contains(searchStr, true) -> byId.add(app)
                 }
             }
-            //2. 搜索未安装应用名称
-            remainingApps.toList().apply { remainingApps.clear() }.forEach { app ->
-                if (appMap[app.id] == null && app.name?.contains(searchStr, true) == true) {
-                    results.add(app)
-                } else {
-                    remainingApps.add(app)
-                }
-            }
-            //3. 搜索应用 id
-            remainingApps.forEach { app ->
-                if (app.id.contains(searchStr, true)) {
-                    results.add(app)
-                }
-            }
-            results
+            byInstalledName + byRawName + byId
+        }
+        val appConfigMap = appConfigs.associateBy { it.appId }
+        val groupConfigByApp = groupSubsConfigs
+            .groupBy { it.appId }
+            .mapValues { (_, list) -> list.associateBy { it.groupKey } }
+        val items = filteredApps.map { app ->
+            val configByGroupKey = groupConfigByApp[app.id] ?: emptyMap()
+            SubsAppListUiItem(
+                app = app,
+                appInfo = appMap[app.id],
+                appConfig = appConfigMap[app.id],
+                enableSize = app.groups.count { group ->
+                    getGroupEnable(group, configByGroupKey[group.key])
+                },
+            )
         }
         return SubsAppListUiState(
-            apps = filteredApps,
+            apps = items,
             showAllApps = rawSubscription.apps.size == apps.size,
         )
     }
@@ -158,6 +130,9 @@ class SubsAppListVm(
 
     fun setSearchBarVisible(visible: Boolean) {
         showSearchBarFlow.value = visible
+        if (!visible) {
+            searchStrFlow.value = ""
+        }
     }
 
     fun setSortType(value: AppSortOption) {

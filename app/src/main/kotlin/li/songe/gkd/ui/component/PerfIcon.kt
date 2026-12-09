@@ -1,35 +1,6 @@
 package li.songe.gkd.ui.component
 
 import androidx.annotation.DrawableRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Equalizer
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.RocketLaunch
-import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.ToggleOff
-import androidx.compose.material.icons.outlined.ToggleOn
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
@@ -146,32 +117,31 @@ fun getIconDefaultDesc(imageVector: ImageVector): String? = when (imageVector) {
 }
 
 object PerfIcon {
-    val Block get() = Icons.Default.Block
-    val History get() = Icons.Default.History
-    val Sort get() = Icons.AutoMirrored.Filled.Sort
-    val Add get() = Icons.Outlined.Add
-    val KeyboardArrowRight get() = Icons.AutoMirrored.Filled.KeyboardArrowRight
-    val ContentCopy get() = Icons.Outlined.ContentCopy
-    val MoreVert get() = Icons.Default.MoreVert
-    val ArrowBack get() = Icons.AutoMirrored.Filled.ArrowBack
-    val Android get() = Icons.Default.Android
-    val Edit get() = Icons.Outlined.Edit
-    val Save get() = Icons.Outlined.Save
-    val Delete get() = Icons.Outlined.Delete
-    val Close get() = Icons.Default.Close
-    val Settings get() = Icons.Outlined.Settings
-    val Home get() = Icons.Outlined.Home
-    val FormatListBulleted get() = Icons.AutoMirrored.Filled.FormatListBulleted
-    val Info get() = Icons.Outlined.Info
-    val ToggleOff get() = Icons.Outlined.ToggleOff
-    val ToggleOn get() = Icons.Outlined.ToggleOn
-    val HelpOutline get() = Icons.AutoMirrored.Outlined.HelpOutline
-    val ArrowForward get() = Icons.AutoMirrored.Filled.ArrowForward
-    val WarningAmber get() = Icons.Default.WarningAmber
-    val RocketLaunch get() = Icons.Outlined.RocketLaunch
-    val VerifiedUser get() = Icons.Outlined.VerifiedUser
-    val Autorenew get() = Icons.Default.Autorenew
-    val UnfoldMore get() = Icons.Default.UnfoldMore
-    val Memory get() = Icons.Default.Memory
-    val Equalizer get() = Icons.Outlined.Equalizer
+    val Block get() = VendoredIcons.Block
+    val History get() = VendoredIcons.History
+    val Sort get() = VendoredIcons.Sort
+    val Add get() = VendoredIcons.Add
+    val KeyboardArrowRight get() = VendoredIcons.KeyboardArrowRight
+    val ContentCopy get() = VendoredIcons.ContentCopy
+    val MoreVert get() = VendoredIcons.MoreVert
+    val ArrowBack get() = VendoredIcons.ArrowBack
+    val Android get() = VendoredIcons.Android
+    val Edit get() = VendoredIcons.Edit
+    val Save get() = VendoredIcons.Save
+    val Delete get() = VendoredIcons.Delete
+    val Close get() = VendoredIcons.Close
+    val Settings get() = VendoredIcons.Settings
+    val Home get() = VendoredIcons.Home
+    val Info get() = VendoredIcons.Info
+    val ToggleOff get() = VendoredIcons.ToggleOff
+    val ToggleOn get() = VendoredIcons.ToggleOn
+    val HelpOutline get() = VendoredIcons.HelpOutline
+    val ArrowForward get() = VendoredIcons.ArrowForward
+    val WarningAmber get() = VendoredIcons.WarningAmber
+    val RocketLaunch get() = VendoredIcons.RocketLaunch
+    val VerifiedUser get() = VendoredIcons.VerifiedUser
+    val Autorenew get() = VendoredIcons.Autorenew
+    val UnfoldMore get() = VendoredIcons.UnfoldMore
+    val Memory get() = VendoredIcons.Memory
+    val Equalizer get() = VendoredIcons.Equalizer
 }

@@ -2,23 +2,14 @@ import com.android.build.api.variant.impl.VariantOutputImpl
 import li.songe.gradle.GitInfo
 import li.songe.gradle.buildProperty
 import li.songe.gradle.gitInfo
+import li.songe.gradle.keystoreProperties
 import li.songe.gradle.readDebugSuffixResources
 import kotlin.reflect.full.declaredMemberProperties
 
 val gitInfo = project.gitInfo
 val debugSuffixResources = project.readDebugSuffixResources()
 
-val keystoreProperties: Map<String, String> = rootProject.file("key.properties")
-    .takeIf { it.exists() }
-    ?.readLines()
-    ?.mapNotNull { line ->
-        line.substringBefore('#').split('=', limit = 2)
-            .takeIf { it.size == 2 }
-            ?.let { (k, v) -> k.trim() to v.trim() }
-            ?.takeIf { (_, v) -> v.isNotEmpty() }
-    }
-    ?.toMap()
-    ?: emptyMap()
+val keystoreProperties: Map<String, String> = project.keystoreProperties()
 
 fun signingValue(vararg names: String): String? {
     return names.firstNotNullOfOrNull { name ->
@@ -31,10 +22,8 @@ fun signingValue(vararg names: String): String? {
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.androidx.room)
-    alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlinx.atomicfu)
     alias(libs.plugins.google.ksp)
     alias(libs.plugins.remap)
 }
@@ -47,9 +36,6 @@ android {
         versionName = "1.13.21"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        vectorDrawables {
-            useSupportLibrary = true
-        }
         androidResources {
             localeFilters += listOf("zh-rCN", "en")
         }
@@ -155,14 +141,12 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.service)
 
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.animation)
     implementation(libs.compose.animation.graphics)
-    implementation(libs.compose.icons)
     implementation(libs.compose.preview)
     debugImplementation(libs.compose.tooling)
     androidTestImplementation(libs.compose.junit4)
@@ -178,8 +162,8 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso)
 
-    // AndroidTest shares this runtime dependency with the app and requires the newer version.
-    implementation(libs.androidx.concurrent.futures)
+    // AndroidTest 需要较新版本的 concurrent-futures, 应用运行时无直接使用
+    androidTestImplementation(libs.androidx.concurrent.futures)
 
     compileOnly(project(":hidden-api"))
     implementation(libs.rikka.shizuku.api)
@@ -194,18 +178,10 @@ dependencies {
     implementation(libs.androidx.paging.runtime)
     implementation(libs.androidx.paging.compose)
 
-    implementation(libs.ktor.client.core)
-    implementation(libs.ktor.client.okhttp)
-    implementation(libs.ktor.client.content.negotiation)
-    implementation(libs.ktor.serialization.kotlinx.json)
-
-    implementation(libs.google.accompanist.drawablepainter)
+    implementation(libs.okhttp)
 
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
-    // https://github.com/Kotlin/kotlinx-atomicfu/issues/145
-    implementation(libs.kotlinx.atomicfu)
-
     implementation(libs.exp4j)
 
     implementation(libs.json5)

@@ -7,14 +7,13 @@ import androidx.navigation3.runtime.NavKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
+import li.songe.gkd.a11y.accessRestrictedSettingsShowFlow
 import li.songe.gkd.a11y.useA11yServiceEnabledFlow
 import li.songe.gkd.a11y.useEnabledA11yServicesFlow
 import li.songe.gkd.data.RawSubscription
-import li.songe.gkd.db.DbSet
 import li.songe.gkd.permission.PermissionStates
+import li.songe.gkd.service.A11yService
 import li.songe.gkd.store.createTextFlow
-import li.songe.gkd.store.storeFlow
 import li.songe.gkd.ui.PrivilegeServiceRoute
 import li.songe.gkd.ui.component.DialogRequests
 import li.songe.gkd.ui.component.RuleGroupState
@@ -24,7 +23,6 @@ import li.songe.gkd.ui.component.SubsSheetState
 import li.songe.gkd.ui.component.TextDialogState
 import li.songe.gkd.ui.home.HomeRoute
 import li.songe.gkd.ui.share.BaseViewModel
-import li.songe.gkd.ui.share.Loadable
 import li.songe.gkd.ui.share.ActivityResultRequests
 import li.songe.gkd.util.DefaultSimpleLifeImpl
 import li.songe.gkd.util.LogUtils
@@ -85,6 +83,13 @@ class MainViewModel : BaseViewModel(), OnSimpleLife by DefaultSimpleLifeImpl() {
         replaced: Boolean = false,
         loc: String = "",
     ) = runMainPost {
+        if (navKey is PrivilegeServiceRoute &&
+            accessRestrictedSettingsShowFlow.value &&
+            !A11yService.isRunning.value
+        ) {
+            toast("请重新授权以解除限制")
+            accessRestrictedSettingsShowFlow.value = false
+        }
         if (navKey != backStack.last()) {
             val old = backStack.last()
             if (replaced) {
@@ -113,10 +118,6 @@ class MainViewModel : BaseViewModel(), OnSimpleLife by DefaultSimpleLifeImpl() {
 
     val subsSheet = SubsSheetState()
 
-    val appOrderListState = DbSet.actionLogDao.queryLatestUniqueAppIds().stateLoadable()
-    val appVisitOrderMapState: StateFlow<Loadable<Map<String, Int>>>
-        field = MutableStateFlow(Loadable.Ready(emptyMap()))
-
     val ruleGroupState = RuleGroupState(this)
 
     fun showRuleGroup(
@@ -125,19 +126,14 @@ class MainViewModel : BaseViewModel(), OnSimpleLife by DefaultSimpleLifeImpl() {
         group: RawSubscription.RawGroupProps,
         pageAppId: String? = appId,
     ) {
-        scope.launch(Dispatchers.Default) {
-            group.cacheStr
-            runMainPost {
-                ruleGroupState.showGroup(
-                    ShowGroupState(
-                        subsId = subscriptionId,
-                        appId = if (group is RawSubscription.RawAppGroup) appId else null,
-                        groupKey = group.key,
-                        pageAppId = pageAppId,
-                    ),
-                )
-            }
-        }
+        ruleGroupState.showGroup(
+            ShowGroupState(
+                subsId = subscriptionId,
+                appId = if (group is RawSubscription.RawAppGroup) appId else null,
+                groupKey = group.key,
+                pageAppId = pageAppId,
+            ),
+        )
     }
 
     val textDialog = TextDialogState()

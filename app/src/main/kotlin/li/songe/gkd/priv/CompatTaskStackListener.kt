@@ -18,32 +18,36 @@ object CompatTaskStackListener : ITaskStackListener.Stub() {
         true
     }
 
-    override fun onTaskStackChanged(): Unit = synchronized(topActivityFlow) {
+    override fun onTaskStackChanged() {
         val cpn = privilegeContextFlow.value?.topCpn() ?: return
-        if (lastFront.first > 0) {
-            val skip = lastFront.second == cpn && System.currentTimeMillis() - lastFront.first < 200
-            lastFront = defaultFront
-            if (skip) return
+        synchronized(topActivityFlow) {
+            if (lastFront.first > 0) {
+                val skip = lastFront.second == cpn && System.currentTimeMillis() - lastFront.first < 200
+                lastFront = defaultFront
+                if (skip) return
+            }
+            updateTopActivity(
+                appId = cpn.packageName,
+                activityId = cpn.className,
+                scene = ActivityScene.TaskStack,
+            )
         }
-        updateTopActivity(
-            appId = cpn.packageName,
-            activityId = cpn.className,
-            scene = ActivityScene.TaskStack,
-        )
     }
 
     private val defaultFront = 0L to ComponentName("", "")
     private var lastFront = defaultFront
     private fun onTaskMovedToFrontCompat(
         cpn: ComponentName? = null
-    ): Unit = synchronized(topActivityFlow) {
-        val cpn = cpn ?: privilegeContextFlow.value?.topCpn() ?: return
-        lastFront = System.currentTimeMillis() to cpn
-        updateTopActivity(
-            appId = cpn.packageName,
-            activityId = cpn.className,
-            scene = ActivityScene.TaskStack,
-        )
+    ) {
+        val resolvedCpn = cpn ?: privilegeContextFlow.value?.topCpn() ?: return
+        synchronized(topActivityFlow) {
+            lastFront = System.currentTimeMillis() to resolvedCpn
+            updateTopActivity(
+                appId = resolvedCpn.packageName,
+                activityId = resolvedCpn.className,
+                scene = ActivityScene.TaskStack,
+            )
+        }
     }
 
     override fun onTaskMovedToFront(taskId: Int) {

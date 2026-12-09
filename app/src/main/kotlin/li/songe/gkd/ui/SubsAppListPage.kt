@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +47,6 @@ import li.songe.gkd.ui.style.EmptyHeight
 import li.songe.gkd.ui.style.scaffoldPadding
 import li.songe.gkd.util.AppGroupOption
 import li.songe.gkd.util.AppSortOption
-import li.songe.gkd.util.appInfoMapFlow
 import li.songe.gkd.util.findOption
 import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.throttle
@@ -67,35 +65,25 @@ fun SubsAppListPage(route: SubsAppListRoute) {
     val subscription = useSubs(subsItemId)
 
     val loadableState by vm.uiState.collectAsStateWithLifecycle()
-    val appConfigMapState by vm.appConfigMapState.collectAsStateWithLifecycle()
-    val enableSizeMapState by vm.enableSizeMapState.collectAsStateWithLifecycle()
-    val appInfoMap by appInfoMapFlow.collectAsStateWithLifecycle()
-    val store by storeFlow.collectAsStateWithLifecycle()
     val state = loadableState.value
     val firstLoading = loadableState is Loadable.Loading
     val loadError = (loadableState as? Loadable.Failure)?.cause
     val apps = state?.apps.orEmpty()
     val showAllApps = state?.showAllApps ?: true
-    val appConfigMap = appConfigMapState.value.orEmpty()
-    val enableSizeMap = enableSizeMapState.value.orEmpty()
-    val switchEnabled = appConfigMapState is Loadable.Ready
-    val searchStr by vm.searchStrFlow.collectAsStateWithLifecycle()
-    val showSearchBar by vm.showSearchBarFlow.collectAsStateWithLifecycle()
+    val switchEnabled = state?.switchEnabled ?: false
 
-    LaunchedEffect(key1 = showSearchBar, block = {
-        if (!showSearchBar) {
-            vm.setSearchText("")
-        }
-    })
     val pageScrollState = rememberListScrollState()
     val scrollBehavior = pageScrollState.scrollBehavior
     val listState = pageScrollState.listState
-    pageScrollState.ResetOnChange(apps.map { it.id })
+    pageScrollState.ResetOnChange(apps)
     var expanded by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
+            val searchStr by vm.searchStrFlow.collectAsStateWithLifecycle()
+            val showSearchBar by vm.showSearchBarFlow.collectAsStateWithLifecycle()
+            val store by storeFlow.collectAsStateWithLifecycle()
             PerfTopAppBar(scrollBehavior = scrollBehavior, navigationIcon = {
                 PerfIconButton(
                     imageVector = PerfIcon.ArrowBack,
@@ -191,25 +179,26 @@ fun SubsAppListPage(route: SubsAppListRoute) {
             modifier = Modifier.scaffoldPadding(contentPadding),
             state = listState
         ) {
-            items(apps, { it.id }) { app ->
+            items(apps, { it.app.id }) { item ->
                 SubsAppCard(
-                    rawApp = app,
-                    appInfo = appInfoMap[app.id],
-                    appConfig = appConfigMap[app.id],
-                    enableSize = enableSizeMap[app.id],
+                    rawApp = item.app,
+                    appInfo = item.appInfo,
+                    appConfig = item.appConfig,
+                    enableSize = item.enableSize,
                     switchEnabled = switchEnabled,
                     onClick = throttle {
                         context.imeController.requestHide()
-                        mainVm.navigatePage(SubsAppGroupListRoute(subsItemId, app.id))
+                        mainVm.navigatePage(SubsAppGroupListRoute(subsItemId, item.app.id))
                     },
                     onValueChange = { enable ->
                         scope.launchTry {
-                            vm.setAppEnabled(app.id, enable)
+                            vm.setAppEnabled(item.app.id, enable)
                         }
                     },
                 )
             }
             item(ListPlaceholder.KEY, ListPlaceholder.TYPE) {
+                val searchStr by vm.searchStrFlow.collectAsStateWithLifecycle()
                 Spacer(modifier = Modifier.height(EmptyHeight))
                 if (apps.isEmpty() && !firstLoading) {
                     EmptyText(

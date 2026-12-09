@@ -82,20 +82,27 @@ suspend fun batchUpdateGroupEnable(
     groups: Collection<ShowGroupState>,
     enable: Boolean?
 ): List<Pair<ShowGroupState, SubsConfig>> {
+    val snapshot = runCatching { SubscriptionStore.awaitSnapshot() }.getOrNull()
+    val subscriptionsById = snapshot?.subscriptions ?: emptyMap()
+    val subsIds = groups.map { it.subsId }.distinct()
+    val configsByKey = if (subsIds.isEmpty()) {
+        emptyMap()
+    } else {
+        DbSet.subsConfigDao.querySubsItemConfig(subsIds)
+            .filter { it.type == SubsConfig.AppGroupType }
+            .associateBy { Triple(it.subsId, it.appId, it.groupKey) }
+    }
+    val groupsBySubsApp = subscriptionsById.mapValues { (_, subscription) ->
+        subscription.apps.associate { app -> app.id to app.groups.associateBy { it.key } }
+    }
     val diffDataList = groups.map { g ->
         if (g.groupKey == null) return@map null
-        val subscription = runCatching {
-            SubscriptionStore.awaitSubscription(g.subsId)
-        }.getOrNull() ?: return@map null
-        val targetGroup = if (g.appId != null) {
-            subscription.apps.find { a -> a.id == g.appId }?.groups?.find { it.key == g.groupKey }
-        } else {
-            return@map null
-        }
+        if (g.appId == null) return@map null
+        val targetGroup = groupsBySubsApp[g.subsId]?.get(g.appId)?.get(g.groupKey)
         if (targetGroup?.valid != true) {
             return@map null
         }
-        val subsConfig = g.querySubsConfig()
+        val subsConfig = configsByKey[Triple(g.subsId, g.appId, g.groupKey)]
         if (enable == null && subsConfig?.enable == null && subsConfig?.exclude.isNullOrEmpty()) {
             return@map null
         }

@@ -73,9 +73,8 @@ fun SubsAppGroupListPage(route: SubsAppGroupListRoute) {
 
     SubscriptionPageContent(vm.uiState) { state ->
         val subs = state.subscription
-        val configs = state.configs.value
-        val subsConfigs = configs?.subsConfigs.orEmpty()
-        val switchEnabled = state.configs is Loadable.Ready
+        val configsByGroupKey = state.configsByGroupKey
+        val switchEnabled = true
         val app = state.app
         val editable = subsItemId < 0
         val selectionState = rememberMultiSelectionState<Int>()
@@ -238,7 +237,7 @@ fun SubsAppGroupListPage(route: SubsAppGroupListRoute) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(app.groups, { it.key }) { group ->
-                    val subsConfig = subsConfigs.find { it.groupKey == group.key }
+                    val subsConfig = configsByGroupKey[group.key]
                     RuleGroupCard(
                         modifier = Modifier.animateListItem(),
                         subs = subs,

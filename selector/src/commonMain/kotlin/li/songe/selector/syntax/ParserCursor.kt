@@ -57,16 +57,13 @@ internal class ParserCursor(
             }
             return 0
         }
-        while (current.isOneOf(DIGIT_CHARS)) index++
-        return source.substring(start, index).toIntOrNull() ?: run {
-            index = start
-            errorExpected("32-bit integer")
-        }
+        return readDigitsValue(start, negative = false)
     }
 
     fun readInt(): Int {
         val start = index
-        if (current == '-') index++
+        val negative = current == '-'
+        if (negative) index++
         expectOneOf(DIGIT_CHARS, "digit")
         if (current == '0') {
             index++
@@ -76,11 +73,28 @@ internal class ParserCursor(
             }
             return 0
         }
-        while (current.isOneOf(DIGIT_CHARS)) index++
-        return source.substring(start, index).toIntOrNull() ?: run {
+        return when (val value = readDigitsValue(start, negative)) {
+            0 -> 0
+            else -> value
+        }
+    }
+
+    private fun readDigitsValue(start: Int, negative: Boolean): Int {
+        var value = 0L
+        while (current.isOneOf(DIGIT_CHARS)) {
+            value = value * 10 + (checkNotNull(current).code - '0'.code)
+            index++
+            if (value > Int.MAX_VALUE.toLong() + 1) {
+                index = start
+                errorExpected("32-bit integer")
+            }
+        }
+        val signed = if (negative) -value else value
+        if (signed < Int.MIN_VALUE || signed > Int.MAX_VALUE) {
             index = start
             errorExpected("32-bit integer")
         }
+        return signed.toInt()
     }
 
     fun readString(): String {

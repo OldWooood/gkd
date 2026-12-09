@@ -1,12 +1,12 @@
 package li.songe.gkd.a11y
 
+import android.graphics.Rect
 import android.util.Log
-import android.util.LruCache
 import android.view.accessibility.AccessibilityNodeInfo
-import kotlinx.atomicfu.atomic
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import li.songe.gkd.META
 import li.songe.gkd.data.ResolvedRule
-import li.songe.gkd.priv.toHidden
 import li.songe.gkd.util.InterruptRuleMatchException
 import li.songe.selector.FastQuery
 import li.songe.selector.MatchOptions
@@ -16,8 +16,11 @@ import li.songe.selector.TraversalCandidate
 import li.songe.selector.relation.RelationExpression
 
 
-private operator fun <K, V> LruCache<K, V>.set(child: K, value: V): V {
-    return put(child, value)
+// 仅查询线程访问, 使用非同步 LinkedHashMap 实现 LRU, 避免 LruCache 的同步锁与 Pair 键分配
+private class LruLinkedMap<K, V>(
+    private val maxSize: Int,
+) : LinkedHashMap<K, V>(maxSize.coerceAtLeast(16), 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>): Boolean = size > maxSize
 }
 
 private fun List<Any>.getInt(i: Int = 0) = get(i) as Int
@@ -39,10 +42,31 @@ class A11yContext(
     private val a11yEngine: A11yRuleEngine,
 ) {
     private var childCache =
-        LruCache<Pair<AccessibilityNodeInfo, Int>, AccessibilityNodeInfo>(MAX_CACHE_SIZE)
-    private var indexCache = LruCache<AccessibilityNodeInfo, Int>(MAX_CACHE_SIZE)
-    private var parentCache = LruCache<AccessibilityNodeInfo, AccessibilityNodeInfo>(MAX_CACHE_SIZE)
-    val rootCache = atomic<AccessibilityNodeInfo?>(null)
+        LruLinkedMap<AccessibilityNodeInfo, MutableMap<Int, AccessibilityNodeInfo>>(MAX_CACHE_SIZE)
+    private var indexCache = LruLinkedMap<AccessibilityNodeInfo, Int>(MAX_CACHE_SIZE)
+    private var parentCache =
+        LruLinkedMap<AccessibilityNodeInfo, AccessibilityNodeInfo>(MAX_CACHE_SIZE)
+    private var depthCache = LruLinkedMap<AccessibilityNodeInfo, Int>(MAX_CACHE_SIZE)
+    val rootCache = AtomicReference<AccessibilityNodeInfo?>(null)
+
+    private fun getCachedChild(
+        node: AccessibilityNodeInfo,
+        index: Int,
+    ): AccessibilityNodeInfo? = childCache[node]?.get(index)
+
+    private fun putCachedChild(
+        node: AccessibilityNodeInfo,
+        index: Int,
+        child: AccessibilityNodeInfo,
+    ) {
+        val children = childCache.getOrPut(node) { mutableMapOf() }
+        children[index] = child
+    }
+
+    private fun removeCachedChild(
+        node: AccessibilityNodeInfo,
+        index: Int,
+    ): AccessibilityNodeInfo? = childCache[node]?.remove(index)
 
     private fun clearChildCache(
         node: AccessibilityNodeInfo,
@@ -50,25 +74,25 @@ class A11yContext(
     ) {
         if (!visitedNodes.add(node)) return
         repeat(node.childCount.coerceAtMost(MAX_CHILD_SIZE)) { i ->
-            childCache.remove(node to i)?.let {
+            removeCachedChild(node, i)?.let {
                 clearChildCache(it, visitedNodes)
             }
         }
     }
 
     fun clearNodeCache(eventNode: AccessibilityNodeInfo? = null) {
-        if (rootCache.value?.packageName != topActivityFlow.value.appId) {
-            rootCache.value = null
+        if (rootCache.get()?.packageName != topActivityFlow.value.appId) {
+            rootCache.set(null)
         }
         if (eventNode != null) {
-            if (rootCache.value == eventNode) {
-                rootCache.value = eventNode
+            if (rootCache.get() == eventNode) {
+                rootCache.set(eventNode)
             } else {
                 val parentNode = parentCache[eventNode]
                 if (parentNode != null) {
                     clearChildCache(eventNode)
                     getPureIndex(eventNode)?.let { i ->
-                        childCache[parentNode to i] = eventNode
+                        putCachedChild(parentNode, i, eventNode)
                     }
                     if (META.debuggable) {
                         Log.d(
@@ -78,27 +102,29 @@ class A11yContext(
                     }
                     return
                 }
-                rootCache.value = null
+                rootCache.set(null)
             }
         } else {
-            rootCache.value = null
+            rootCache.set(null)
         }
         if (META.debuggable) {
-            val sizeList = listOf(childCache.size(), parentCache.size(), indexCache.size())
+            val sizeList = listOf(childCache.size, parentCache.size, indexCache.size)
             if (sizeList.any { it > 0 }) {
                 Log.d("cache", "clear cache -> $sizeList")
             }
         }
         try {
-            childCache.evictAll()
-            parentCache.evictAll()
-            indexCache.evictAll()
+            childCache.clear()
+            parentCache.clear()
+            indexCache.clear()
+            depthCache.clear()
         } catch (_: Exception) {
             // https://github.com/gkd-kit/gkd/issues/664
             // 在某些机型上 未知原因 缓存不一致 导致删除失败
-            childCache = LruCache(MAX_CACHE_SIZE)
-            indexCache = LruCache(MAX_CACHE_SIZE)
-            parentCache = LruCache(MAX_CACHE_SIZE)
+            childCache = LruLinkedMap(MAX_CACHE_SIZE)
+            indexCache = LruLinkedMap(MAX_CACHE_SIZE)
+            parentCache = LruLinkedMap(MAX_CACHE_SIZE)
+            depthCache = LruLinkedMap(MAX_CACHE_SIZE)
         }
     }
 
@@ -114,7 +140,7 @@ class A11yContext(
 
     var currentRule: ResolvedRule? = null
 
-    private val interruptKey = atomic(0)
+    private val interruptKey = AtomicInteger(0)
     private var interruptInnerKey = 0
 
     // 事件线程与 TaskStack/主线程都会调用, 必须原子自增
@@ -123,7 +149,7 @@ class A11yContext(
     }
 
     private fun guardInterrupt() {
-        val key = interruptKey.value
+        val key = interruptKey.get()
         if (interruptInnerKey == key) return
         interruptInnerKey = key
         val rule = currentRule ?: return
@@ -190,12 +216,25 @@ class A11yContext(
         }
     }
 
-    private fun getCacheRoot(node: AccessibilityNodeInfo? = null): AccessibilityNodeInfo? {
-        if (rootCache.value.notExpiredNode == null) {
-            rootCache.value = getA11Root()
+    // 用事件节点的祖先链顶端播种 rootCache, 避免 selector 匹配时重复获取活动窗口
+    fun seedRootCacheFrom(node: AccessibilityNodeInfo) {
+        var current = node
+        var steps = 0
+        while (steps <= MAX_CHILD_SIZE) {
+            val parent = parentCache[current].notExpiredNode ?: current.parent ?: break
+            if (parent == current) break
+            current = parent
+            steps++
         }
-        if (node == rootCache.value) return null
-        return rootCache.value
+        rootCache.set(current)
+    }
+
+    private fun getCacheRoot(node: AccessibilityNodeInfo? = null): AccessibilityNodeInfo? {
+        if (rootCache.get().notExpiredNode == null) {
+            rootCache.set(getA11Root())
+        }
+        if (node == rootCache.get()) return null
+        return rootCache.get()
     }
 
     private fun getCacheParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -207,7 +246,7 @@ class A11yContext(
             if (this != null) {
                 parentCache[node] = this
             } else {
-                rootCache.value = node
+                rootCache.set(node)
             }
         }
     }
@@ -216,10 +255,10 @@ class A11yContext(
         if (index !in 0 until node.childCount) {
             return null
         }
-        return childCache[node to index].notExpiredNode ?: getA11Child(node, index)?.also { child ->
+        return getCachedChild(node, index).notExpiredNode ?: getA11Child(node, index)?.also { child ->
             indexCache[child] = index
             parentCache[child] = node
-            childCache[node to index] = child
+            putCachedChild(node, index, child)
         }
     }
 
@@ -240,11 +279,25 @@ class A11yContext(
 
     /** Broken accessibility parent chains may contain cycles; see issue #28. */
     private fun getCacheDepth(node: AccessibilityNodeInfo): Int? {
+        depthCache[node]?.let { cached ->
+            if (node.notExpiredNode != null) return cached
+            depthCache.remove(node)
+        }
+        val path = mutableListOf<AccessibilityNodeInfo>()
         val visitedNodes = mutableSetOf<AccessibilityNodeInfo>()
         var p: AccessibilityNodeInfo = node
         var depth = 0
         while (visitedNodes.add(p)) {
-            p = getCacheParent(p) ?: return depth
+            depthCache[p]?.let { cached ->
+                val total = depth + cached
+                path.forEachIndexed { i, n -> depthCache[n] = total - i }
+                return total
+            }
+            path.add(p)
+            p = getCacheParent(p) ?: run {
+                path.forEachIndexed { i, n -> depthCache[n] = depth - i }
+                return depth
+            }
             depth++
         }
         return null
@@ -270,6 +323,16 @@ class A11yContext(
         return tempVid
     }
 
+    private val tempBounds = Rect()
+    private var tempBoundsNode: AccessibilityNodeInfo? = null
+    private fun getCacheBounds(n: AccessibilityNodeInfo): Rect {
+        if (n !== tempBoundsNode) {
+            n.getBoundsInScreen(tempBounds)
+            tempBoundsNode = n
+        }
+        return tempBounds
+    }
+
     private fun getCacheAttr(node: AccessibilityNodeInfo, name: String): Any? = when (name) {
         "id" -> node.viewIdResourceName
         "vid" -> getTempVid(node)
@@ -287,13 +350,13 @@ class A11yContext(
         "longClickable" -> node.isLongClickable
         "visibleToUser" -> node.isVisibleToUser
 
-        "left" -> node.toHidden.boundsInScreen.left
-        "top" -> node.toHidden.boundsInScreen.top
-        "right" -> node.toHidden.boundsInScreen.right
-        "bottom" -> node.toHidden.boundsInScreen.bottom
+        "left" -> getCacheBounds(node).left
+        "top" -> getCacheBounds(node).top
+        "right" -> getCacheBounds(node).right
+        "bottom" -> getCacheBounds(node).bottom
 
-        "width" -> node.toHidden.boundsInScreen.width()
-        "height" -> node.toHidden.boundsInScreen.height()
+        "width" -> getCacheBounds(node).width()
+        "height" -> getCacheBounds(node).height()
 
         "index" -> getCacheIndex(node)
         "depth" -> getCacheDepth(node)

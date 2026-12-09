@@ -24,6 +24,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,15 +34,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import li.songe.gkd.ui.ActionLogRoute
 import li.songe.gkd.ui.SubsAppListRoute
-import li.songe.gkd.ui.SubsSheetVm
+import li.songe.gkd.ui.share.Loadable
 import li.songe.gkd.ui.share.LocalMainViewModel
 import li.songe.gkd.ui.style.EmptyHeight
 import li.songe.gkd.ui.style.itemHorizontalPadding
 import li.songe.gkd.util.SubscriptionResult
+import li.songe.gkd.util.SubscriptionStore
 import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.subsItemsFlow
 import li.songe.gkd.util.subsMapFlow
@@ -84,9 +85,9 @@ class SubsSheetState {
         requestedSubsId: Long?,
         onRenderedSubsIdChange: (Long?) -> Unit,
     ) {
-        val vm = viewModel<SubsSheetVm>()
-        val scope = vm.scope
-        val subsItems by subsItemsFlow.collectAsStateWithLifecycle()
+        val scope = rememberCoroutineScope()
+        val subsItemsState by subsItemsFlow.collectAsStateWithLifecycle()
+        val subsItems = (subsItemsState as? Loadable.Ready)?.value ?: emptyList()
         val subsItem = subsItems.find { it.id == renderedSubsId }
         LaunchedEffect(requestedSubsId, subsItem) {
             if (requestedSubsId == null && subsItem == null) {
@@ -95,7 +96,8 @@ class SubsSheetState {
         }
         if (subsItem != null) {
             val mainVm = LocalMainViewModel.current
-            val subsIdToRaw by subsMapFlow.collectAsStateWithLifecycle()
+            val subsIdToRawState by subsMapFlow.collectAsStateWithLifecycle()
+            val subsIdToRaw = (subsIdToRawState as? Loadable.Ready)?.value ?: emptyMap()
             val scrollState = rememberScrollState()
             val sheetGesturesEnabled by remember {
                 derivedStateOf { scrollState.value == 0 }
@@ -234,7 +236,7 @@ class SubsSheetState {
                             Row(
                                 modifier = Modifier
                                     .clickable(onClickLabel = "编辑订阅链接", onClick = throttle {
-                                        if (vm.isBusy) {
+                                        if (SubscriptionStore.isBusy) {
                                             toast("正在刷新订阅,请稍后操作")
                                             return@throttle
                                         }
@@ -242,7 +244,7 @@ class SubsSheetState {
                                             val url =
                                                 mainVm.subsLinkDialog.request(initialValue = subsItem.updateUrl)
                                                     ?: return@launchTry
-                                            vm.addOrModifySubscription(url, subsItem).message?.let {
+                                            SubscriptionStore.addOrModifyRemote(url, subsItem).message?.let {
                                                 toast(it)
                                             }
                                         }
@@ -277,7 +279,7 @@ class SubsSheetState {
                             }
                         }
                     } else {
-                        val loading by vm.updating.collectAsStateWithLifecycle()
+                        val loading by SubscriptionStore.updating.collectAsStateWithLifecycle()
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -295,7 +297,7 @@ class SubsSheetState {
                                 )
                                 TextButton(onClick = throttle {
                                     scope.launchTry {
-                                        vm.refresh().message?.let { toast(it) }
+                                        SubscriptionStore.refresh().message?.let { toast(it) }
                                     }
                                 }) {
                                     Text(text = "重新加载")
@@ -329,7 +331,7 @@ class SubsSheetState {
                                         text = "确定删除 ${subscription?.name ?: subsItem.id} ?",
                                         error = true,
                                     )) return@launchTry
-                                    val result = vm.deleteSubscriptionItem(subsItem.id)
+                                    val result = SubscriptionStore.delete(subsItem.id)
                                     result.message?.let {
                                         toast(it)
                                     }

@@ -1,6 +1,7 @@
 package li.songe.gkd.a11y
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -27,6 +28,7 @@ import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.showActionToast
 import li.songe.gkd.util.systemUiAppId
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
 
@@ -40,6 +42,7 @@ private const val FALLBACK_IDLE_EVENT_DELIVERY_TIMEOUT = 500L
 private const val SPLASH_ACTIVE_WINDOW = 8_000L
 private const val POST_TRIGGER_WINDOW = 3_000L
 private const val CONTENT_EVENT_THROTTLE = 100L
+private const val TOP_CPN_TTL_MS = 100L
 
 private data class DeliveryProfile(
     val eventTypes: Int,
@@ -115,7 +118,7 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
         } catch (_: Throwable) {
             null
         }.apply {
-            a11yContext.rootCache.value = this
+            a11yContext.rootCache.set(this)
         }
 
     val safeActiveWindowAppId: String?
@@ -185,7 +188,25 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
             latestStateEvent = a11yEvent
         }
         synchronized(eventDeque) { eventDeque.addLast(a11yEvent) }
-        scope.launch(eventDispatcher) { consumeEvent(a11yEvent) }
+        if (eventDrainRunning.compareAndSet(false, true)) {
+            scope.launch(eventDispatcher) { drainEvents() }
+        }
+    }
+
+    private val eventDrainRunning = AtomicBoolean(false)
+
+    private suspend fun drainEvents() {
+        while (true) {
+            val head = synchronized(eventDeque) { eventDeque.firstOrNull() }
+            if (head == null) {
+                eventDrainRunning.set(false)
+                val recheck = synchronized(eventDeque) { eventDeque.firstOrNull() }
+                if (recheck == null) return
+                if (!eventDrainRunning.compareAndSet(false, true)) return
+                continue
+            }
+            consumeEvent(head)
+        }
     }
 
     private val queryEvents = mutableListOf<A11yEvent>()
@@ -224,16 +245,16 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
             }
         }
         if (rightAppId != topActivityFlow.value.appId) {
+            val topCpn = getTopCpn()
             synchronized(topActivityFlow) {
                 // 从 锁屏，下拉通知栏 返回等情况, 应用不会发送事件, 但是系统组件会发送事件
-                val topCpn = privilegeContextFlow.value?.topCpn()
                 if (topCpn?.packageName == rightAppId) {
                     updateTopActivity(
                         topCpn.packageName,
                         topCpn.className,
                         scene = ActivityScene.TaskStack,
                     )
-                } else {
+                } else if (rightAppId != topActivityFlow.value.appId) {
                     updateTopActivity(
                         rightAppId,
                         null,
@@ -260,12 +281,31 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
 
     @Volatile
     private var lastAppId: String? = null
+
+    @Volatile
+    private var lastTopCpn: ComponentName? = null
+
+    @Volatile
+    private var lastTopCpnTime = 0L
+
+    // 特权栈顶 IPC 复用 100ms TTL 缓存(与非特权路径一致), activity 状态事件强制刷新
+    private fun getTopCpn(forceRefresh: Boolean = false): ComponentName? {
+        val privilegeContext = privilegeContextFlow.value ?: return null
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && lastTopCpn != null && now - lastTopCpnTime <= TOP_CPN_TTL_MS) {
+            return lastTopCpn
+        }
+        // 特权通道读取栈顶组件远快于无障碍 root 节点获取, 且不会打开无障碍服务端缓存标志
+        // https://github.com/gkd-kit/gkd/issues/622
+        val cpn = privilegeContext.topCpn()
+        lastTopCpn = cpn
+        lastTopCpnTime = System.currentTimeMillis()
+        return cpn
+    }
+
     private suspend fun getTimeoutAppId(forceRefresh: Boolean = false): String? {
-        val privilegeContext = privilegeContextFlow.value
-        if (privilegeContext != null) {
-            // 特权通道读取栈顶组件远快于无障碍 root 节点获取, 且不会打开无障碍服务端缓存标志
-            // https://github.com/gkd-kit/gkd/issues/622
-            return privilegeContext.topCpn()?.packageName.also {
+        if (privilegeContextFlow.value != null) {
+            return getTopCpn(forceRefresh)?.packageName.also {
                 lastAppId = it
                 lastGetAppIdTime = System.currentTimeMillis()
             }
@@ -484,8 +524,8 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
 
     private fun fixAppId(rightAppId: String) {
         if (topActivityFlow.value.appId == rightAppId) return
+        val topCpn = getTopCpn()
         synchronized(topActivityFlow) {
-            val topCpn = privilegeContextFlow.value?.topCpn()
             if (topCpn != null) {
                 if (!topActivityFlow.value.sameAs(topCpn)) {
                     updateTopActivity(
@@ -521,9 +561,8 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
                     return
                 }
                 (if (queryEvents.size > 1) {
-                    val hasDiffItem = queryEvents.any { e ->
-                        queryEvents.any { e2 -> !e.sameAs(e2) }
-                    }
+                    val firstEvent = queryEvents.first()
+                    val hasDiffItem = queryEvents.any { e -> !e.sameAs(firstEvent) }
                     if (hasDiffItem) {
                         // 存在不同的事件节点, 全部丢弃使用 root 查询
                         null
@@ -543,14 +582,14 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
                 }
             }
         }
-        val activityRule = synchronized(topActivityFlow) { activityRuleFlow.value }
+        val activityRule = activityRuleFlow.value
         activityRule.currentRules.forEach { rule ->
-            if (rule.status == RuleStatus.Status3 && rule.matchDelayJob.value == null) {
-                rule.matchDelayJob.value = scope.launch(actionDispatcher) {
+            if (rule.status == RuleStatus.Status3 && rule.matchDelayJob.get() == null) {
+                rule.matchDelayJob.set(scope.launch(actionDispatcher) {
                     delay(rule.matchDelay.milliseconds)
-                    rule.matchDelayJob.value = null
+                    rule.matchDelayJob.set(null)
                     startQueryJob(byDelayRule = rule)
-                }
+                })
             }
         }
         if (activityRule.skipMatch) {
@@ -574,6 +613,7 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
             // 事件节点存在时清理其子树, 避免新事件到来后仍命中旧节点;
             // 轮询没有事件节点, 会通过 safeActiveWindow 获取新的 root, 无需整体清空缓存
             a11yContext.clearNodeCache(lastNode)
+            a11yContext.seedRootCacheFrom(lastNode)
         }
         // 同一次查询内复用回退 root: 事件没有 source 时, 多个规则不应重复等待 safeActiveWindow
         var fallbackNode: AccessibilityNodeInfo? = null
@@ -615,12 +655,12 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
             }
             if (!matchApp) continue
             val target = a11yContext.queryRule(rule, nodeVal) ?: continue
-            if (rule.checkDelay() && rule.actionDelayJob.value == null) {
-                rule.actionDelayJob.value = scope.launch(actionDispatcher) {
+            if (rule.checkDelay() && rule.actionDelayJob.get() == null) {
+                rule.actionDelayJob.set(scope.launch(actionDispatcher) {
                     delay(rule.actionDelay.milliseconds)
-                    rule.actionDelayJob.value = null
+                    rule.actionDelayJob.set(null)
                     startQueryJob(byDelayRule = rule)
-                }
+                })
                 continue
             }
             if (rule.status != RuleStatus.StatusOk) break

@@ -20,6 +20,7 @@ import li.songe.gkd.ui.share.BaseViewModel
 import li.songe.gkd.ui.share.Loadable
 import li.songe.gkd.util.SubscriptionResult
 import li.songe.gkd.util.SubscriptionSnapshot
+import li.songe.gkd.util.RuleSummary
 import li.songe.gkd.util.SubscriptionStore
 import li.songe.gkd.util.getSubsStatus
 import li.songe.gkd.util.launchTry
@@ -48,9 +49,9 @@ private fun buildHomeSubsUiState(
 
 class HomeVm : BaseViewModel() {
 
-    val subsStatusFlow = combine(ruleSummaryFlow, actionCountFlow) { ruleSummary, count ->
-        getSubsStatus(ruleSummary, count)
-    }.stateInit(getSubsStatus(ruleSummaryFlow.value, actionCountFlow.value))
+    val subsStatusFlow = combine(ruleSummaryFlow, actionCountFlow) { ruleSummaryState, count ->
+        getSubsStatus(ruleSummaryState.value ?: RuleSummary(), count)
+    }.stateInit(getSubsStatus(ruleSummaryFlow.value.value ?: RuleSummary(), actionCountFlow.value))
 
     val settingsDialogVisibleFlow: StateFlow<Boolean>
         field = MutableStateFlow(false)
