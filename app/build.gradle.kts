@@ -32,8 +32,8 @@ android {
     namespace = "li.songe.gkd"
     defaultConfig {
         applicationId = "li.songe.gkd"
-        versionCode = 114
-        versionName = "1.13.21"
+        versionCode = 115
+        versionName = "1.13.22"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         androidResources {
