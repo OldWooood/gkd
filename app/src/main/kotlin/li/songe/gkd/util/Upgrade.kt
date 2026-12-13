@@ -25,15 +25,13 @@ import kotlinx.serialization.Serializable
 import li.songe.gkd.META
 import li.songe.gkd.app
 import li.songe.gkd.store.createAnyFlow
-import li.songe.gkd.store.storeFlow
 import li.songe.gkd.ui.component.AppAlertDialog
 import java.io.File
 import java.net.URI
 import kotlin.time.Duration.Companion.days
 
 
-private val UPDATE_URL: String
-    get() = UpdateChannelOption.objects.findOption(storeFlow.value.updateChannel).url
+private const val UPDATE_URL = "https://github.com/OldWooood/gkd/releases/latest/download/update.json"
 
 private const val MAX_UPDATE_JSON_BYTES = 1024 * 1024
 

@@ -91,7 +91,6 @@ object SubscriptionStore {
                 if (size > 0) {
                     DbSet.subsConfigDao.deleteBySubsId(id)
                     DbSet.actionLogDao.deleteBySubsId(id)
-                    DbSet.categoryConfigDao.deleteBySubsId(id)
                 }
                 size
             }
@@ -115,45 +114,6 @@ object SubscriptionStore {
             Loadable.Loading -> error("订阅尚未加载")
             is Loadable.Failure -> throw state.cause
             is Loadable.Ready -> state.value
-        }
-    }
-
-    suspend fun awaitSubscription(id: Long): RawSubscription {
-        val snapshot = awaitSnapshot()
-        return snapshot.subscriptions[id]
-            ?: throw (snapshot.loadErrors[id] ?: IllegalStateException("订阅不存在: $id"))
-    }
-
-    suspend fun save(subscription: RawSubscription) = withContext(Dispatchers.IO) {
-        updateMutex.withStateLock {
-            try {
-                saveLocked(subscription)
-            } catch (e: Exception) {
-                setUpdateError(subscription.id, e)
-                throw e
-            }
-        }
-    }
-
-    suspend fun saveWithItem(
-        subscription: RawSubscription,
-        defaultItem: SubsItem,
-    ) = withContext(Dispatchers.IO) {
-        require(subscription.id == defaultItem.id) {
-            "订阅与订阅项id不一致: ${subscription.id} != ${defaultItem.id}"
-        }
-        updateMutex.withStateLock {
-            val currentItem = DbSet.subsItemDao.queryById(subscription.id)
-            try {
-                saveLocked(
-                    subscription = subscription,
-                    newItem = currentItem ?: defaultItem,
-                    insertItem = currentItem == null,
-                )
-            } catch (e: Exception) {
-                setUpdateError(subscription.id, e)
-                throw e
-            }
         }
     }
 
@@ -191,7 +151,6 @@ object SubscriptionStore {
                         if (size > 0) {
                             DbSet.subsConfigDao.deleteBySubsId(*subscriptionIds)
                             DbSet.actionLogDao.deleteBySubsId(*subscriptionIds)
-                            DbSet.categoryConfigDao.deleteBySubsId(*subscriptionIds)
                         }
                         size
                     }
@@ -497,14 +456,9 @@ object SubscriptionStore {
             }
         }
         if (!changed) return subscription
-        val categories = subscription.categories.filter { c ->
-            globalGroups.any { it.name.startsWith(c.name) } ||
-                    apps.any { a -> a.groups.any { g -> g.name.startsWith(c.name) } }
-        }
         return subscription.copy(
             globalGroups = globalGroups,
             apps = apps,
-            categories = categories,
         )
     }
 

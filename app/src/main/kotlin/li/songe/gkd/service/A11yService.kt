@@ -13,7 +13,6 @@ import com.google.android.accessibility.selecttospeak.SelectToSpeakService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import li.songe.gkd.a11y.A11yCommonImpl
@@ -25,8 +24,7 @@ import li.songe.gkd.app
 import li.songe.gkd.appScope
 import li.songe.gkd.permission.PermissionStates
 import li.songe.gkd.priv.privilegeContextFlow
-import li.songe.gkd.store.storeFlow
-import li.songe.gkd.store.updateEnableAutomator
+import li.songe.gkd.store.createTextFlow
 import li.songe.gkd.util.DefaultA11yLifeImpl
 import li.songe.gkd.util.LogUtils
 import li.songe.gkd.util.OnA11yLife
@@ -35,6 +33,12 @@ import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.runMainPost
 import li.songe.gkd.util.toast
 import kotlin.time.Duration.Companion.milliseconds
+
+val a11yDesiredEnabledFlow = createTextFlow(
+    key = "a11y_desired_enabled",
+    decode = { it == "true" },
+    encode = { it.toString() },
+)
 
 @SuppressLint("AccessibilityPolicy")
 abstract class A11yService : AccessibilityService(), OnA11yLife by DefaultA11yLifeImpl(),
@@ -67,11 +71,11 @@ abstract class A11yService : AccessibilityService(), OnA11yLife by DefaultA11yLi
         }
         onDestroyed { instance = null }
         onCreated {
-            updateEnableAutomator(true)
+            a11yDesiredEnabledFlow.value = true
         }
         onDestroyed {
             toast("无障碍已关闭")
-            updateEnableAutomator(false)
+            a11yDesiredEnabledFlow.value = false
         }
         useAliveOverlayView()
         onDestroyed {
@@ -219,7 +223,7 @@ private suspend fun fixA11yService() {
 }
 
 fun fixRestartAutomatorService() = modifyA11yRun {
-    if (storeFlow.value.enableAutomator) {
+    if (a11yDesiredEnabledFlow.value) {
         fixA11yService()
     }
 }

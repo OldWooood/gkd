@@ -61,7 +61,7 @@ private fun downloadTextBlocking(
             val requestBuilder = Request.Builder().url(url)
             headers.forEach { (name, value) -> requestBuilder.header(name, value) }
             httpClient.newCall(requestBuilder.build()).execute().use { response ->
-                val bytes = response.body?.bytesLimited(maxBytes) ?: byteArrayOf()
+                val bytes = response.body.bytesLimited(maxBytes)
                 if (response.code in 500..599 && attempt < HTTP_MAX_ATTEMPTS) {
                     Thread.sleep(200L shl attempt)
                 } else {
@@ -106,7 +106,7 @@ private fun downloadToFileBlocking(
                 if (response.code !in 200..299) {
                     throw IOException("HTTP ${response.code}")
                 }
-                val source = response.body?.source() ?: error("empty response body")
+                val source = response.body.source()
                 var total = 0L
                 val buffer = ByteArray(8192)
                 target.outputStream().use { out ->

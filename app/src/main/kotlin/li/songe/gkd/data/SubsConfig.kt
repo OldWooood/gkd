@@ -103,9 +103,6 @@ data class SubsConfig(
         @Query("SELECT * FROM subs_config WHERE type=${GlobalGroupType} AND subs_id=:subsItemId AND group_key=:groupKey")
         fun queryGlobalGroupTypeConfig(subsItemId: Long, groupKey: Int): Flow<SubsConfig?>
 
-        @Query("SELECT * FROM subs_config WHERE type=${AppGroupType} AND app_id=:appId AND subs_id IN (:subsItemIds)")
-        fun queryAppConfig(subsItemIds: List<Long>, appId: String): Flow<List<SubsConfig>>
-
         @Query("SELECT * FROM subs_config WHERE subs_id IN (:subsItemIds) ")
         suspend fun querySubsItemConfig(subsItemIds: List<Long>): List<SubsConfig>
     }

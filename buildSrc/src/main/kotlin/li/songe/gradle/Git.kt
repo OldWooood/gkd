@@ -2,7 +2,6 @@ package li.songe.gradle
 
 import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.ValueSource
 import org.gradle.api.provider.ValueSourceParameters
@@ -46,7 +45,6 @@ data class GitInfo(
 ) : Serializable {
     val versionNameSuffix get() = if (tagName == null) ("-" + commitId.take(7)) else null
 
-    fun buildKey(flavor: String) = "$flavor-${repositoryStateId.take(16)}"
 }
 
 abstract class GitInfoValueSource : ValueSource<GitInfo, GitInfoValueSource.Parameters> {

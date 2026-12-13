@@ -8,8 +8,6 @@ import li.songe.remap.RemapType;
 
 @RemapType(AppOpsManager.class)
 public class AppOpsManagerHidden {
-    public static int OP_POST_NOTIFICATION;
-
     public static int OP_SYSTEM_ALERT_WINDOW;
 
     @RequiresApi(Build.VERSION_CODES.Q)

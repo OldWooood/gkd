@@ -40,13 +40,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.serialization.Serializable
 import li.songe.gkd.META
 import li.songe.gkd.R
-import li.songe.gkd.store.storeFlow
 import li.songe.gkd.ui.component.PerfIcon
 import li.songe.gkd.ui.component.PerfIconButton
 import li.songe.gkd.ui.component.PerfTopAppBar
 import li.songe.gkd.ui.component.RotatingLoadingIcon
 import li.songe.gkd.ui.component.SettingItem
-import li.songe.gkd.ui.component.TextMenu
 import li.songe.gkd.ui.share.LocalDarkTheme
 import li.songe.gkd.ui.share.LocalMainViewModel
 import li.songe.gkd.ui.style.EmptyHeight
@@ -54,9 +52,6 @@ import li.songe.gkd.ui.style.itemPadding
 import li.songe.gkd.ui.style.titleItemPadding
 import li.songe.gkd.util.REPOSITORY_URL
 import li.songe.gkd.util.ShortUrlSet
-import li.songe.gkd.util.UpdateChannelOption
-import li.songe.gkd.util.findOption
-import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.throttle
 import li.songe.gkd.util.toast
 
@@ -67,8 +62,6 @@ data object AboutRoute : NavKey
 fun AboutPage() {
     val mainVm = LocalMainViewModel.current
     val vm = viewModel<AboutVm>()
-    val store by storeFlow.collectAsStateWithLifecycle()
-    val updateChannel = UpdateChannelOption.objects.findOption(store.updateChannel)
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     Scaffold(
@@ -146,48 +139,29 @@ fun AboutPage() {
                 },
             )
 
-            if (mainVm.updateStatus != null) {
-                Text(
-                    text = "更新",
-                    modifier = Modifier.titleItemPadding(),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                TextMenu(
-                    title = "更新渠道",
-                    option = updateChannel
-                ) {
-                    if (mainVm.updateStatus.checkUpdatingFlow.value) return@TextMenu
-                    if (it.value == UpdateChannelOption.Beta.value) {
-                        vm.scope.launchTry {
-                            if (!mainVm.dialogRequests.confirm(
-                                title = "版本渠道",
-                                text = "测试版本渠道更新快\n但不稳定可能存在较多BUG\n请谨慎使用",
-                            )) return@launchTry
-                            vm.setUpdateChannel(it)
+            Text(
+                text = "更新",
+                modifier = Modifier.titleItemPadding(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(
+                modifier = Modifier
+                    .clickable(
+                        onClick = throttle {
+                            mainVm.updateStatus.checkUpdate(true)
                         }
-                    } else {
-                        vm.setUpdateChannel(it)
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .clickable(
-                            onClick = throttle {
-                                mainVm.updateStatus.checkUpdate(true)
-                            }
-                        )
-                        .fillMaxWidth()
-                        .itemPadding(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "检查更新",
-                        style = MaterialTheme.typography.bodyLarge,
                     )
-                    RotatingLoadingIcon(loading = mainVm.updateStatus.checkUpdatingFlow.collectAsStateWithLifecycle().value)
-                }
+                    .fillMaxWidth()
+                    .itemPadding(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "检查更新",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                RotatingLoadingIcon(loading = mainVm.updateStatus.checkUpdatingFlow.collectAsStateWithLifecycle().value)
             }
             Spacer(modifier = Modifier.height(EmptyHeight))
         }

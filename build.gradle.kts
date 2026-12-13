@@ -12,10 +12,9 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.androidx.room) apply false
     alias(libs.plugins.kotlin.serialization) apply false
-    alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.remap) apply false
-    alias(libs.plugins.littlerobots.version)
 }
 
 object Cfg {
@@ -56,6 +55,7 @@ subprojects {
         }
         extensions.getByType(ApplicationExtension::class.java).apply {
             compileSdk = Cfg.compileSdk
+            compileSdkMinor = 1
             buildToolsVersion = Cfg.buildToolsVersion
             defaultConfig {
                 minSdk = Cfg.minSdk
@@ -70,6 +70,7 @@ subprojects {
     plugins.withType<LibraryPlugin> {
         extensions.getByType(LibraryExtension::class.java).apply {
             compileSdk = Cfg.compileSdk
+            compileSdkMinor = 1
             buildToolsVersion = Cfg.buildToolsVersion
             defaultConfig {
                 minSdk = Cfg.minSdk

@@ -4,8 +4,6 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageInfo
-import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
@@ -28,24 +26,12 @@ import li.songe.gkd.app
 import li.songe.json5.Json5
 import li.songe.json5.Json5EncoderConfig
 import li.songe.json5.encodeToJson5String
-import java.io.File
 import kotlin.reflect.KClass
 
 private val componentNameCache by lazy { HashMap<String, ComponentName>() }
 
 val KClass<*>.componentName
     get() = java.name.let { name -> componentNameCache.getOrPut(name) { ComponentName(META.appId, name) } }
-
-fun Bitmap.isFullTransparent(): Boolean {
-    repeat(width) { x ->
-        repeat(height) { y ->
-            if (this[x, y] != Color.TRANSPARENT) {
-                return false
-            }
-        }
-    }
-    return true
-}
 
 class InterruptRuleMatchException() : Exception()
 

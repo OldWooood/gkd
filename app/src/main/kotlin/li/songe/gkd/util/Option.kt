@@ -1,7 +1,6 @@
 package li.songe.gkd.util
 
 import androidx.compose.ui.graphics.vector.ImageVector
-import li.songe.gkd.ui.component.PerfIcon
 
 sealed interface Option<T> {
     val value: T
@@ -61,42 +60,6 @@ sealed class EnableGroupOption(
 
     companion object {
         val objects by lazy { listOf(FollowSubs, AllEnable, AllDisable) }
-    }
-}
-
-sealed class RuleSortOption(override val value: Int, override val label: String) : Option<Int> {
-    override val options get() = objects
-
-    data object ByDefault : RuleSortOption(0, "按默认顺序")
-    data object ByActionTime : RuleSortOption(1, "按最近触发")
-    data object ByRuleName : RuleSortOption(2, "按规则名称")
-
-    companion object {
-        val objects by lazy { listOf(ByDefault, ByActionTime, ByRuleName) }
-    }
-}
-
-sealed class UpdateChannelOption(
-    override val value: Int,
-    override val label: String,
-    val url: String
-) : Option<Int> {
-    override val options get() = objects
-
-    data object Stable : UpdateChannelOption(
-        0,
-        "稳定版",
-        "https://github.com/OldWooood/gkd/releases/latest/download/update.json"
-    )
-
-    data object Beta : UpdateChannelOption(
-        1,
-        "测试版",
-        "https://github.com/OldWooood/gkd/releases/latest/download/update.json"
-    )
-
-    companion object {
-        val objects by lazy { listOf(Stable, Beta) }
     }
 }
 

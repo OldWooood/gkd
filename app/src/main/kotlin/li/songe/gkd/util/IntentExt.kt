@@ -17,28 +17,9 @@ fun Context.tryStartActivity(intent: Intent) {
     }
 }
 
-fun openWeChatScaner() {
-    val intent = app.packageManager.getLaunchIntentForPackage("com.tencent.mm")?.apply {
-        putExtra("LauncherUI.From.Scaner.Shortcut", true)
-    }
-    if (intent == null) {
-        toast("请检查微信是否安装或禁用")
-        return
-    }
-    app.tryStartActivity(intent)
-}
-
 fun openA11ySettings() {
     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
     intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-    app.tryStartActivity(intent)
-}
-
-fun openAppDetailsSettings() {
-    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = "package:${app.packageName}".toUri()
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-    }
     app.tryStartActivity(intent)
 }
 

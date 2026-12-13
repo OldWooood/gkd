@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.GET_APP_OPS_STATS" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission
+        android:name="android.permission.REQUEST_INSTALL_PACKAGES"
+        tools:ignore="RequestInstallPackagesPolicy" />
 
     <application
         android:name=".App"
@@ -21,12 +24,6 @@
         android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
-        <meta-data
-            android:name="channel"
-            android:value="${channel}" />
-        <meta-data
-            android:name="buildKey"
-            android:value="${buildKey}" />
         <meta-data
             android:name="commitId"
             android:value="${commitId}" />
@@ -47,19 +44,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-        <activity
-            android:name=".entry.OpenSchemeActivity"
-            android:exported="true"
-            android:theme="@style/TransparentTheme">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="gkd" />
             </intent-filter>
         </activity>
         <provider

@@ -1,13 +1,5 @@
 package li.songe.gkd.util
 
-fun <T> Set<T>.switchItem(t: T): Set<T> {
-    return if (contains(t)) {
-        minus(t)
-    } else {
-        plus(t)
-    }
-}
-
 inline fun <T> Iterable<T>.filterIfNotAll(predicate: (T) -> Boolean): List<T> {
     return if (count() > 0 && !all(predicate)) {
         filter(predicate)

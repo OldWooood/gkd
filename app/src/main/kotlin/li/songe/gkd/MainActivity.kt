@@ -8,7 +8,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,10 +58,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        addOnNewIntentListener {
-            mainVm.handleIntent(it)
-            intent = null
-        }
         setContent {
             CompositionLocalProvider(
                 LocalMainViewModel provides mainVm,
@@ -75,12 +70,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 AppRoot()
-                LaunchedEffect(null) {
-                    intent?.let {
-                        mainVm.handleIntent(it)
-                        intent = null
-                    }
-                }
             }
         }
     }

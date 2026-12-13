@@ -1,7 +1,6 @@
 package li.songe.gkd.store
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.update
 import li.songe.gkd.appScope
 import li.songe.gkd.util.AppListString
 import li.songe.gkd.util.launchTry
@@ -41,7 +40,3 @@ fun initStore() = appScope.launchTry(Dispatchers.IO) {
     blockMatchAppListFlow.value
 }
 
-fun updateEnableAutomator(value: Boolean) {
-    if (value == storeFlow.value.enableAutomator) return
-    storeFlow.update { it.copy(enableAutomator = value) }
-}

@@ -2,6 +2,10 @@ package li.songe.gkd.priv
 
 import android.Manifest
 import android.app.AppOpsManager
+import android.app.IActivityManager
+import android.content.Context
+import android.os.IBinder
+import com.android.internal.app.IAppOpsService
 import android.app.AppOpsManagerHidden
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -18,13 +22,17 @@ class PrivilegeContext private constructor(
     val shizukuVersion: Int,
 ) {
     private val packageManager = CompatPackageManager()
-    private val activityManager = CompatActivityManager()
-    private val appOpsService = CompatAppOpsService()
+    private val activityManager: IActivityManager = IActivityManager.Stub.asInterface(
+        shizukuSystemService(Context.ACTIVITY_SERVICE),
+    )
+    private val appOpsService: IAppOpsService = IAppOpsService.Stub.asInterface(
+        shizukuSystemService(Context.APP_OPS_SERVICE),
+    )
     private val inputManager = CompatInputManager()
     private var taskStackListenerRegistered = false
 
     private fun initialize() {
-        activityManager.value.registerTaskStackListener(CompatTaskStackListener)
+        activityManager.registerTaskStackListener(CompatTaskStackListener)
         taskStackListenerRegistered = true
         grantSelf()
     }
@@ -33,7 +41,7 @@ class PrivilegeContext private constructor(
         if (!taskStackListenerRegistered) return
         taskStackListenerRegistered = false
         try {
-            activityManager.value.unregisterTaskStackListener(CompatTaskStackListener)
+            activityManager.unregisterTaskStackListener(CompatTaskStackListener)
         } catch (e: Throwable) {
             // Shizuku 已断开时无法注销, 监听随进程消失
             LogUtils.d("unregisterTaskStackListener failed", e)
@@ -46,7 +54,7 @@ class PrivilegeContext private constructor(
         allowAllSelfPermission()
     }
 
-    fun topTask() = activityManager.getTasks().firstOrNull()
+    fun topTask() = activityManager.getTasks(1).firstOrNull()
     fun topCpn() = topTask()?.topActivity
 
     fun getInstalledPackagesAsUser(
@@ -76,9 +84,9 @@ class PrivilegeContext private constructor(
     }
 
     private fun setAllowSelfMode(code: Int) {
-        val mode = appOpsService.value.checkOperation(code, Process.myUid(), META.appId)
+        val mode = appOpsService.checkOperation(code, Process.myUid(), META.appId)
         if (mode != AppOpsManager.MODE_ALLOWED) {
-            appOpsService.value.setMode(
+            appOpsService.setMode(
                 code,
                 Process.myUid(),
                 META.appId,
@@ -133,4 +141,13 @@ class PrivilegeContext private constructor(
             return context
         }
     }
+}
+
+/**
+ * 官方 Shizuku 通道：系统服务 binder 外层包一层, 事务由 Shizuku 进程以 shell/root 身份执行。
+ */
+fun shizukuSystemService(name: String): IBinder {
+    val binder = rikka.shizuku.SystemServiceHelper.getSystemService(name)
+        ?: throw IllegalStateException("系统服务 $name 不可用")
+    return rikka.shizuku.ShizukuBinderWrapper(binder)
 }

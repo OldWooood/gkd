@@ -12,7 +12,7 @@
 
 - 版本号在 `app/build.gradle.kts`：`versionCode + 1`，`versionName` 升 patch 位，独立 `chore: bump version to X.Y.Z` 提交。
 - `CHANGELOG.md` 顶部写本版条目，直接作为 Release notes；不含“更新方式”段落。
-- 本地签名打包：`./gradlew :app:assembleGkdRelease`（读根目录 `key.properties` + 本地 jks），产物 `app/build/outputs/apk/gkd/release/app-gkd-release.apk`。
+- 本地签名打包：`./gradlew :app:assembleRelease`（读根目录 `key.properties` + 本地 jks），产物 `app/build/outputs/apk/release/`（设 `GKD_RENAME_APK_FLAG=1` 时为 `gkd-vX.Y.Z.apk`）。
 - 建 Release：`gh release create vX.Y.Z --title "Release vX.Y.Z" --notes-file CHANGELOG.md <apk>`。
 - 每次 Release 必须附带 `update.json`（应用内“检测更新”拉 `releases/latest/download/update.json`），字段：
   - `versionCode`/`versionName` 与本次版本一致；`downloadUrl` 填 APK 附件名（相对路径）；`fileSize` 填附件精确字节数；`changelog` 一句话；`versionLogs` 至少含本版 `{name, code, desc}`。
@@ -44,7 +44,7 @@
 
 ## 构建与测试
 
-- 常规测试只编译 `gkd` 渠道；若用户没有明确指令，禁止运行任何 `play` 渠道的编译任务。
+- 本项目已无 product flavor，常规编译使用 `compileDebugKotlin`；发版打包使用 `:app:assembleRelease`。
 
 ## 测试策略
 

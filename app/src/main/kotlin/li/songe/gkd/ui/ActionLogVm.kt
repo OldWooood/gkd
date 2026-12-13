@@ -1,9 +1,5 @@
 package li.songe.gkd.ui
 
-import androidx.paging.Pager
-import androidx.paging.PagingConfig
-import androidx.paging.cachedIn
-import androidx.paging.map
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -36,16 +32,14 @@ data class ActionLogDialogState(
 
 class ActionLogVm(val route: ActionLogRoute) : BaseViewModel() {
 
-    val pagingDataFlow = Pager(PagingConfig(pageSize = 100)) {
+    val listDataFlow = combine(
         when {
-            route.subsId != null -> DbSet.actionLogDao.pagingSubsSource(subsId = route.subsId)
-            route.appId != null -> DbSet.actionLogDao.pagingAppSource(appId = route.appId)
-            else -> DbSet.actionLogDao.pagingSource()
-        }
-    }
-        .flow
-        .cachedIn(scope)
-        .combine(subsMapFlow) { pagingData, subsMapState ->
+            route.subsId != null -> DbSet.actionLogDao.queryBySubsId(route.subsId)
+            route.appId != null -> DbSet.actionLogDao.queryByAppId(route.appId)
+            else -> DbSet.actionLogDao.query()
+        },
+        subsMapFlow,
+    ) { logs, subsMapState ->
             val subsMap = (subsMapState as? Loadable.Ready)?.value ?: emptyMap()
             val appGroupByKey = HashMap<Triple<Long, String, Int>, RawSubscription.RawGroupProps>()
             val globalGroupByKey = HashMap<Pair<Long, Int>, RawSubscription.RawGroupProps>()
@@ -59,7 +53,7 @@ class ActionLogVm(val route: ActionLogRoute) : BaseViewModel() {
                     }
                 }
             }
-            pagingData.map { actionLog ->
+            logs.map { actionLog ->
                 val subscription = subsMap[actionLog.subsId]
                 val group = if (actionLog.groupType == SubsConfig.AppGroupType) {
                     appGroupByKey[Triple(actionLog.subsId, actionLog.appId, actionLog.groupKey)]

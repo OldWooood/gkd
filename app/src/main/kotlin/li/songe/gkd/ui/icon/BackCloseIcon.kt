@@ -4,15 +4,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -20,10 +16,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import li.songe.gkd.ui.component.TooltipIconButtonBox
 
 private fun Animatable<Float, AnimationVector1D>.calc(start: Float, end: Float): Float {
@@ -154,25 +147,4 @@ fun InnerBackCloseIcon(
             )
         }
     }
-}
-
-@Preview(
-    showBackground = true,
-    heightDp = 48,
-    widthDp = 48
-)
-@Composable
-fun PreviewBackCloseIcon() {
-    var backOrClose by remember { mutableStateOf(true) }
-    LaunchedEffect(null) {
-        delay(100)
-        while (isActive) {
-            backOrClose = !backOrClose
-            delay(1000)
-        }
-    }
-    BackCloseIcon(
-        backOrClose = backOrClose,
-        modifier = Modifier.fillMaxSize(),
-    )
 }

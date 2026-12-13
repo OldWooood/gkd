@@ -196,16 +196,6 @@ fun RuleGroupCard(
     }
 }
 
-fun getActualGroupChecked(
-    subs: RawSubscription,
-    group: RawSubscription.RawGroupProps,
-    appId: String?,
-    subsConfig: SubsConfig?,
-): Boolean {
-    if (!group.valid) return false
-    return getGroupEnable(group, subsConfig)
-}
-
 // null - 内置禁用
 // true - 启用
 // false - 禁用

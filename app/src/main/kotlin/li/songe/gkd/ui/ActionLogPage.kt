@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -37,9 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
-import androidx.paging.LoadState
-import androidx.paging.compose.collectAsLazyPagingItems
-import androidx.paging.compose.itemKey
 import kotlinx.serialization.Serializable
 import li.songe.gkd.data.SubsConfig
 import li.songe.gkd.ui.component.AppNameText
@@ -79,11 +77,11 @@ fun ActionLogPage(route: ActionLogRoute) {
     val vm = viewModel { ActionLogVm(route) }
     val dialogState by vm.dialogStateFlow.collectAsStateWithLifecycle()
     val scope = vm.scope
-    val list = vm.pagingDataFlow.collectAsLazyPagingItems()
+    val list by vm.listDataFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val pageScrollState = rememberListScrollState()
     val scrollBehavior = pageScrollState.scrollBehavior
     val listState = pageScrollState.listState
-    pageScrollState.ResetOnChange(list.itemCount > 0)
+    pageScrollState.ResetOnChange(list.isNotEmpty())
     Scaffold(modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection), topBar = {
         PerfTopAppBar(
             scrollBehavior = scrollBehavior,
@@ -121,7 +119,7 @@ fun ActionLogPage(route: ActionLogRoute) {
                 }
             },
             actions = {
-                if (list.itemCount > 0) {
+                if (list.isNotEmpty()) {
                     PerfIconButton(
                         imageVector = PerfIcon.Delete,
                         onClick = throttle {
@@ -150,29 +148,26 @@ fun ActionLogPage(route: ActionLogRoute) {
             modifier = Modifier.scaffoldPadding(contentPadding),
             state = listState,
         ) {
-            items(
-                count = list.itemCount,
-                key = list.itemKey { item -> item.actionLog.id }
-            ) { i ->
-                val item = list[i]
-                if (item != null) {
-                    val lastItem = if (i > 0) list[i - 1] else null
-                    ActionLogCard(
-                        modifier = Modifier.animateListItem(),
-                        i = i,
-                        item = item,
-                        lastItem = lastItem,
-                        onClick = {
-                            vm.showActionLog(item.actionLog)
-                        },
-                        subsId = subsId,
-                        appId = appId,
-                    )
-                }
+            itemsIndexed(
+                list,
+                key = { _, item -> item.actionLog.id },
+            ) { i, item ->
+                val lastItem = if (i > 0) list[i - 1] else null
+                ActionLogCard(
+                    modifier = Modifier.animateListItem(),
+                    i = i,
+                    item = item,
+                    lastItem = lastItem,
+                    onClick = {
+                        vm.showActionLog(item.actionLog)
+                    },
+                    subsId = subsId,
+                    appId = appId,
+                )
             }
             item(ListPlaceholder.KEY, ListPlaceholder.TYPE) {
                 Spacer(modifier = Modifier.height(EmptyHeight))
-                if (list.itemCount == 0 && list.loadState.refresh !is LoadState.Loading) {
+                if (list.isEmpty()) {
                     EmptyText(text = "暂无数据")
                 }
             }

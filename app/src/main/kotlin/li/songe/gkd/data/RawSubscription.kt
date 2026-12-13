@@ -8,7 +8,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -21,7 +20,6 @@ import li.songe.gkd.util.appInfoMapFlow
 import li.songe.gkd.util.distinctByIfAny
 import li.songe.gkd.util.filterIfNotAll
 import li.songe.gkd.util.json
-import li.songe.gkd.util.toJson5String
 import li.songe.gkd.util.toast
 import li.songe.json5.Json5
 import li.songe.selector.Selector
@@ -43,7 +41,6 @@ data class RawSubscription(
     val supportUri: String? = null,
     val checkUpdateUrl: String? = null,
     val globalGroups: List<RawGlobalGroup> = emptyList(),
-    val categories: List<RawCategory> = emptyList(),
     val apps: List<RawApp> = emptyList(),
 ) {
     // 重写 equals 和 hashCode 便于 compose 重组比较
@@ -175,15 +172,6 @@ data class RawSubscription(
 
 
     @Serializable
-    data class RawCategory(
-        val key: Int,
-        val name: String,
-        val enable: Boolean?,
-        val desc: String?,
-    )
-
-
-    @Serializable
     data class Position(
         val left: String?,
         val top: String?,
@@ -255,7 +243,6 @@ data class RawSubscription(
         val actionMaximumKey: Int?
         val order: Int?
         val forcedTime: Long?
-        val exampleUrls: List<String>?
         val priorityTime: Long?
         val priorityActionMaximum: Int?
     }
@@ -290,7 +277,6 @@ data class RawSubscription(
 
         val valid: Boolean
         val errorDesc: String?
-        val allExampleUrls: List<String>
         val cacheMap: MutableMap<String, Selector?>
 
         val groupType: Int
@@ -348,7 +334,6 @@ data class RawSubscription(
         override val priorityActionMaximum: Int?,
         override val order: Int?,
         override val forcedTime: Long?,
-        override val exampleUrls: List<String>?,
         override val matchAnyApp: Boolean?,
         override val matchSystemApp: Boolean?,
         override val matchLauncher: Boolean?,
@@ -391,11 +376,6 @@ data class RawSubscription(
         override val cacheMap by lazy { HashMap<String, Selector?>() }
         override val errorDesc by lazy { getErrorDesc() }
         override val valid by lazy { errorDesc == null }
-        override val allExampleUrls by lazy {
-            ((exampleUrls ?: emptyList()) + rules.flatMap { r ->
-                r.exampleUrls ?: emptyList()
-            }).distinct()
-        }
     }
 
 
@@ -417,7 +397,6 @@ data class RawSubscription(
         override val priorityActionMaximum: Int?,
         override val order: Int?,
         override val forcedTime: Long?,
-        override val exampleUrls: List<String>?,
         override val preKeys: List<Int>?,
         override val action: String?,
         override val position: Position?,
@@ -452,7 +431,6 @@ data class RawSubscription(
         override val matchDelay: Long?,
         override val matchTime: Long?,
         override val resetMatch: String?,
-        override val exampleUrls: List<String>?,
         override val activityIds: List<String>?,
         override val excludeActivityIds: List<String>?,
         override val rules: List<RawAppRule>,
@@ -463,11 +441,6 @@ data class RawSubscription(
         override val cacheMap by lazy { HashMap<String, Selector?>() }
         override val errorDesc by lazy { getErrorDesc() }
         override val valid by lazy { errorDesc == null }
-        override val allExampleUrls by lazy {
-            ((exampleUrls ?: emptyList()) + rules.flatMap { r ->
-                r.exampleUrls ?: emptyList()
-            }).distinct()
-        }
     }
 
     @Serializable
@@ -496,7 +469,6 @@ data class RawSubscription(
         override val matchDelay: Long?,
         override val matchTime: Long?,
         override val resetMatch: String?,
-        override val exampleUrls: List<String>?,
 
         override val activityIds: List<String>?,
         override val excludeActivityIds: List<String>?,
@@ -758,7 +730,6 @@ data class RawSubscription(
                 matchDelay = getLong(jsonObject, "matchDelay"),
                 matchTime = getLong(jsonObject, "matchTime"),
                 resetMatch = getString(jsonObject, "resetMatch"),
-                exampleUrls = getStringIArray(jsonObject, "exampleUrls"),
                 actionMaximumKey = getInt(jsonObject, "actionMaximumKey"),
                 actionCdKey = getInt(jsonObject, "actionCdKey"),
                 order = getInt(jsonObject, "order"),
@@ -800,7 +771,6 @@ data class RawSubscription(
                 matchDelay = getLong(jsonObject, "matchDelay"),
                 matchTime = getLong(jsonObject, "matchTime"),
                 resetMatch = getString(jsonObject, "resetMatch"),
-                exampleUrls = getStringIArray(jsonObject, "exampleUrls"),
                 actionMaximumKey = getInt(jsonObject, "actionMaximumKey"),
                 actionCdKey = getInt(jsonObject, "actionCdKey"),
                 order = getInt(jsonObject, "order"),
@@ -858,7 +828,6 @@ data class RawSubscription(
                 matchDelay = getLong(jsonObject, "matchDelay"),
                 matchTime = getLong(jsonObject, "matchTime"),
                 resetMatch = getString(jsonObject, "resetMatch"),
-                exampleUrls = getStringIArray(jsonObject, "exampleUrls"),
                 actionMaximumKey = getInt(jsonObject, "actionMaximumKey"),
                 actionCdKey = getInt(jsonObject, "actionCdKey"),
                 matchAnyApp = getBoolean(jsonObject, "matchAnyApp"),
@@ -897,7 +866,6 @@ data class RawSubscription(
                 matchDelay = getLong(jsonObject, "matchDelay"),
                 matchTime = getLong(jsonObject, "matchTime"),
                 resetMatch = getString(jsonObject, "resetMatch"),
-                exampleUrls = getStringIArray(jsonObject, "exampleUrls"),
                 actionMaximumKey = getInt(jsonObject, "actionMaximumKey"),
                 actionCdKey = getInt(jsonObject, "actionCdKey"),
                 matchSystemApp = getBoolean(jsonObject, "matchSystemApp"),
@@ -936,17 +904,6 @@ data class RawSubscription(
                     )
                 } ?: emptyList()).filterIfNotAll { it.groups.isNotEmpty() }
                     .distinctByIfAny { it.id },
-                categories = (rootJson["categories"]?.jsonArray?.mapIndexed { index, jsonElement ->
-                    RawCategory(
-                        key = getInt(jsonElement.jsonObject, "key")
-                            ?: error("miss categories[$index].key"),
-                        name = getString(jsonElement.jsonObject, "name")
-                            ?: error("miss categories[$index].name"),
-                        enable = getBoolean(jsonElement.jsonObject, "enable"),
-                        desc = getString(jsonElement.jsonObject, "desc")
-                    )
-                } ?: emptyList()).filterIfNotAll { it.name.isNotEmpty() }
-                    .distinctByIfAny { it.key },
                 globalGroups = (rootJson["globalGroups"]?.jsonArray?.mapIndexed { index, jsonElement ->
                     jsonToGlobalGroup(jsonElement.jsonObject, index)
                 } ?: emptyList()).distinctByIfAny { it.key }

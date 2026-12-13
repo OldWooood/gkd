@@ -21,10 +21,8 @@ import li.songe.gkd.util.launchTry
 
 
 fun onA11yFeatEvent(event: AccessibilityEvent) = event.run {
-    if (event.eventType == STATE_CHANGED) {
-        if (event.packageName == launcherAppId) {
-            watchAutoUpdateSubs()
-        }
+    if (event.packageName == launcherAppId) {
+        watchAutoUpdateSubs()
     }
 }
 

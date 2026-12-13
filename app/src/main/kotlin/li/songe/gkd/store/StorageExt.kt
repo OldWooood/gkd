@@ -49,10 +49,6 @@ class MutableStoreStateFlow<T>(
     val encode: (T) -> String,
     private val stateFlow: MutableStateFlow<T>,
 ) : MutableStateFlow<T> by stateFlow {
-    fun encodeSelf(): String = encode(value)
-    fun updateByDecode(text: String?) {
-        value = decode(text)
-    }
 }
 
 fun <T> createTextFlow(

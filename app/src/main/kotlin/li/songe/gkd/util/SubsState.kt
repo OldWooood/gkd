@@ -68,25 +68,6 @@ val subsMapFlow by lazy {
         }
     }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
 }
-val subsLoadErrorsFlow by lazy {
-    SubscriptionStore.snapshotFlow.map { snapshot ->
-        when (snapshot) {
-            Loadable.Loading -> Loadable.Loading
-            is Loadable.Failure -> snapshot
-            is Loadable.Ready -> Loadable.Ready(snapshot.value.loadErrors)
-        }
-    }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
-}
-val subsRefreshErrorsFlow by lazy {
-    SubscriptionStore.snapshotFlow.map { snapshot ->
-        when (snapshot) {
-            Loadable.Loading -> Loadable.Loading
-            is Loadable.Failure -> snapshot
-            is Loadable.Ready -> Loadable.Ready(snapshot.value.updateErrors)
-        }
-    }.stateIn(appScope, SharingStarted.Eagerly, Loadable.Loading)
-}
-
 val latestRecordFlow by lazy {
     DbSet.actionLogDao.queryLatest().stateIn(appScope, SharingStarted.Eagerly, null)
 }

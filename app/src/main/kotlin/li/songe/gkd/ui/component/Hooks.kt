@@ -1,7 +1,6 @@
 package li.songe.gkd.ui.component
 
 import androidx.compose.animation.core.AnimationConstants.DefaultDurationMillis
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
@@ -116,32 +115,6 @@ class ListScrollState(
     }
 }
 
-@Stable
-class ColumnScrollState(
-    val scrollBehavior: TopAppBarScrollBehavior,
-    val scrollState: ScrollState,
-    private val coroutineScope: CoroutineScope,
-) {
-    private var resetJob: Job? = null
-
-    private suspend fun performScrollReset() {
-        scrollBehavior.resetScroll()
-        scrollState.scrollTo(0)
-    }
-
-    fun resetScroll() {
-        resetJob?.cancel()
-        resetJob = coroutineScope.launch {
-            performScrollReset()
-        }
-    }
-
-    suspend fun resetScrollAndAwait() {
-        resetJob?.cancelAndJoin()
-        performScrollReset()
-    }
-}
-
 @Composable
 fun rememberListScrollState(
     canScroll: () -> Boolean = { true },
@@ -172,20 +145,6 @@ fun rememberPinnedListScrollState(): ListScrollState {
     val listState = rememberSaveable(saver = LazyListState.Saver) { LazyListState(0, 0) }
     return remember(scrollBehavior, listState, coroutineScope) {
         ListScrollState(scrollBehavior, listState, coroutineScope)
-    }
-}
-
-@Composable
-fun rememberColumnScrollState(): ColumnScrollState {
-    val coroutineScope = rememberCoroutineScope()
-    val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(
-        state = rememberSaveable(saver = TopAppBarState.Saver) {
-            TopAppBarState(-Float.MAX_VALUE, 0f, 0f)
-        },
-    )
-    val scrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(initial = 0) }
-    return remember(scrollBehavior, scrollState, coroutineScope) {
-        ColumnScrollState(scrollBehavior, scrollState, coroutineScope)
     }
 }
 

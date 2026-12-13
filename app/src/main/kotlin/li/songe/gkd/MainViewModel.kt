@@ -1,19 +1,14 @@
 package li.songe.gkd
 
-import android.content.Intent
-import android.net.Uri
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import li.songe.gkd.a11y.accessRestrictedSettingsShowFlow
 import li.songe.gkd.a11y.useA11yServiceEnabledFlow
 import li.songe.gkd.a11y.useEnabledA11yServicesFlow
 import li.songe.gkd.data.RawSubscription
 import li.songe.gkd.permission.PermissionStates
 import li.songe.gkd.service.A11yService
-import li.songe.gkd.store.createTextFlow
 import li.songe.gkd.ui.PrivilegeServiceRoute
 import li.songe.gkd.ui.component.DialogRequests
 import li.songe.gkd.ui.component.RuleGroupState
@@ -34,30 +29,14 @@ import li.songe.gkd.util.appIconMapFlow
 import li.songe.gkd.util.clearCache
 import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.openUri
-import li.songe.gkd.util.openWeChatScaner
 import li.songe.gkd.util.runMainPost
 import li.songe.gkd.util.toast
 
 class MainViewModel : BaseViewModel(), OnSimpleLife by DefaultSimpleLifeImpl() {
-    companion object {
-        private var tempTermsAccepted = false
-    }
-
     init {
         LogUtils.d("MainViewModel:init")
         addCloseable {
             LogUtils.d("MainViewModel:close")
-        }
-    }
-
-    val termsStepFlow: StateFlow<Int>
-        field = MutableStateFlow(0)
-
-    fun acceptTermsStep(lastStep: Int) {
-        if (termsStepFlow.value < lastStep) {
-            termsStepFlow.value++
-        } else {
-            termsAcceptedFlow.value = true
         }
     }
 
@@ -105,7 +84,7 @@ class MainViewModel : BaseViewModel(), OnSimpleLife by DefaultSimpleLifeImpl() {
 
     val dialogRequests = DialogRequests()
 
-    val updateStatus = if (META.updateEnabled) UpdateStatus(scope) else null
+    val updateStatus = UpdateStatus(scope)
 
     val subsLinkDialog = SubsLinkDialogState(
         onOpenHelp = { openWebPage(ShortUrlSet.URL5) },
@@ -142,50 +121,6 @@ class MainViewModel : BaseViewModel(), OnSimpleLife by DefaultSimpleLifeImpl() {
         textDialog.showUrl(url)
     }
 
-    fun handleGkdUri(uri: Uri) {
-        val notFoundToast = { toast("未知URI\n${uri}") }
-        when (uri.host) {
-            "page" -> when (uri.path) {
-                // 首页已合并为单页, 历史 tab 参数不再切换页面
-                "" -> Unit
-                "/3", "/4" -> navigatePage(PrivilegeServiceRoute)
-                else -> notFoundToast()
-            }
-
-            "invoke" -> when (uri.path) {
-                "/1" -> openWeChatScaner()
-                else -> notFoundToast()
-            }
-
-            else -> notFoundToast()
-        }
-    }
-
-    fun handleIntent(intent: Intent) = scope.launchTry {
-        LogUtils.d(intent)
-        val uri = intent.data?.normalizeScheme()
-        if (uri?.scheme == "gkd") {
-            handleGkdUri(uri)
-        }
-    }
-
-    val termsAcceptedFlow: StateFlow<Boolean>
-        field: MutableStateFlow<Boolean> = if (tempTermsAccepted) {
-            MutableStateFlow(true)
-        } else {
-            createTextFlow(
-                key = "terms_accepted",
-                decode = { it == "true" },
-                encode = {
-                    tempTermsAccepted = it
-                    it.toString()
-                },
-                scope = scope,
-            ).apply {
-                tempTermsAccepted = value
-            }
-        }
-
     private val a11yServicesFlow = useEnabledA11yServicesFlow()
     val a11yServiceEnabledFlow = useA11yServiceEnabledFlow(a11yServicesFlow)
 
@@ -197,7 +132,7 @@ class MainViewModel : BaseViewModel(), OnSimpleLife by DefaultSimpleLifeImpl() {
             clearCache()
         }
 
-        if (termsAcceptedFlow.value && updateStatus?.canRecheck == true) {
+        if (updateStatus.canRecheck) {
             updateStatus.checkUpdate()
         }
 

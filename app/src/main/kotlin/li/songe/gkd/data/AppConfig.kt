@@ -42,9 +42,6 @@ data class AppConfig(
         @Query("SELECT * FROM app_config WHERE subs_id=:subsId")
         fun queryAppTypeConfig(subsId: Long): Flow<List<AppConfig>>
 
-        @Query("SELECT * FROM app_config WHERE app_id=:appId AND subs_id IN (SELECT si.id FROM subs_item si WHERE si.enable = 1)")
-        fun queryAppUsedList(appId: String): Flow<List<AppConfig>>
-
         @Query("SELECT * FROM app_config WHERE subs_id IN (SELECT si.id FROM subs_item si WHERE si.enable = 1)")
         fun queryUsedList(): Flow<List<AppConfig>>
 

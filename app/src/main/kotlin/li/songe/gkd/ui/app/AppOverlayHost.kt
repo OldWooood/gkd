@@ -9,26 +9,21 @@ import li.songe.gkd.a11y.accessRestrictedSettingsShowFlow
 import li.songe.gkd.service.A11yService
 import li.songe.gkd.ui.PrivilegeServiceRoute
 import li.songe.gkd.ui.component.AppAlertDialog
-import li.songe.gkd.ui.component.TermsAcceptDialog
 import li.songe.gkd.ui.share.LocalMainViewModel
 
 @Composable
 fun AppOverlayHost() {
     val mainVm = LocalMainViewModel.current
-    if (!mainVm.termsAcceptedFlow.collectAsStateWithLifecycle().value) {
-        TermsAcceptDialog()
-    } else {
-        // Sheet
-        mainVm.subsSheet.Render()
+    // Sheet
+    mainVm.subsSheet.Render()
 
-        // Dialog
-        AccessRestrictedSettingsDlg()
-        mainVm.dialogRequests.Render()
-        mainVm.updateStatus?.UpgradeDialog()
-        mainVm.subsLinkDialog.Render()
-        mainVm.ruleGroupState.Render()
-        mainVm.textDialog.Render()
-    }
+    // Dialog
+    AccessRestrictedSettingsDlg()
+    mainVm.dialogRequests.Render()
+    mainVm.updateStatus.UpgradeDialog()
+    mainVm.subsLinkDialog.Render()
+    mainVm.ruleGroupState.Render()
+    mainVm.textDialog.Render()
 }
 
 @Composable

@@ -103,7 +103,6 @@ fun getIconDefaultDesc(imageVector: ImageVector): String? = when (imageVector) {
     PerfIcon.Edit -> "编辑"
     PerfIcon.Save -> "保存"
     PerfIcon.Delete -> "删除"
-    PerfIcon.Settings -> "设置"
     PerfIcon.Close -> "关闭"
     PerfIcon.ArrowBack -> "返回"
     PerfIcon.HelpOutline -> "帮助"
@@ -130,8 +129,6 @@ object PerfIcon {
     val Save get() = VendoredIcons.Save
     val Delete get() = VendoredIcons.Delete
     val Close get() = VendoredIcons.Close
-    val Settings get() = VendoredIcons.Settings
-    val Home get() = VendoredIcons.Home
     val Info get() = VendoredIcons.Info
     val ToggleOff get() = VendoredIcons.ToggleOff
     val ToggleOn get() = VendoredIcons.ToggleOn

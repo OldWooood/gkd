@@ -2,10 +2,7 @@ package li.songe.gkd.ui
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.update
-import li.songe.gkd.store.storeFlow
 import li.songe.gkd.ui.share.BaseViewModel
-import li.songe.gkd.util.Option
 
 class AboutVm : BaseViewModel() {
     val showInfoDlgFlow: StateFlow<Boolean>
@@ -15,7 +12,4 @@ class AboutVm : BaseViewModel() {
         showInfoDlgFlow.value = visible
     }
 
-    fun setUpdateChannel(value: Option<Int>) {
-        storeFlow.update { it.copy(updateChannel = value.value) }
-    }
 }

@@ -55,10 +55,10 @@ https://github.com/Lin-arm/GKD_subscription
 ## 从源码构建
 
 ```sh
-./gradlew :app:assembleGkdRelease
+./gradlew :app:assembleRelease
 ```
 
-- 只打 `gkd` 渠道包；本地签名读取仓库根目录未跟踪的 `key.properties`（`storeFile/storePassword/keyAlias/keyPassword`，缺失时回落 debug 签名）
+- 本地签名读取仓库根目录未跟踪的 `key.properties`（`storeFile/storePassword/keyAlias/keyPassword`，缺失时回落 debug 签名）
 - 产物：`app/build/outputs/apk/gkd/release/app-gkd-release.apk`（`GKD_RENAME_APK_FLAG=1` 时改名为 `gkd-v<version>.apk`）
 
 ## 免责声明

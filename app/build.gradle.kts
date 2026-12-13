@@ -35,13 +35,13 @@ android {
         versionCode = 115
         versionName = "1.13.22"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         androidResources {
             localeFilters += listOf("zh-rCN", "en")
         }
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
+        resValue("bool", "is_accessibility_tool", "true")
 
         GitInfo::class.declaredMemberProperties.onEach {
             manifestPlaceholders[it.name] = it.get(gitInfo) ?: ""
@@ -71,6 +71,7 @@ android {
             versionNameSuffix = gitInfo.versionNameSuffix
         }
         release {
+            signingConfig = gkdSigningConfig
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false
@@ -86,19 +87,6 @@ android {
             for ((name, value) in debugSuffixResources) {
                 resValue("string", name, value)
             }
-        }
-    }
-    productFlavors {
-        flavorDimensions += "channel"
-        create("gkd") {
-            isDefault = true
-            signingConfig = gkdSigningConfig
-            resValue("bool", "is_accessibility_tool", "true")
-        }
-        all {
-            dimension = flavorDimensions.first()
-            manifestPlaceholders["channel"] = name
-            manifestPlaceholders["buildKey"] = gitInfo.buildKey(name)
         }
     }
     // https://github.com/LSPosed/AndroidHiddenApiBypass
@@ -147,9 +135,6 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.animation)
     implementation(libs.compose.animation.graphics)
-    implementation(libs.compose.preview)
-    debugImplementation(libs.compose.tooling)
-    androidTestImplementation(libs.compose.junit4)
 
     implementation(libs.compose.activity)
     implementation(libs.compose.material3)
@@ -159,11 +144,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso)
 
-    // AndroidTest 需要较新版本的 concurrent-futures, 应用运行时无直接使用
-    androidTestImplementation(libs.androidx.concurrent.futures)
 
     compileOnly(project(":hidden-api"))
     implementation(libs.rikka.shizuku.api)
@@ -172,11 +153,8 @@ dependencies {
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
-    implementation(libs.androidx.room.paging)
     ksp(libs.androidx.room.compiler)
 
-    implementation(libs.androidx.paging.runtime)
-    implementation(libs.androidx.paging.compose)
 
     implementation(libs.okhttp)
 

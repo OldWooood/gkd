@@ -37,10 +37,6 @@ private fun VersionInfoDialog() {
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Column {
-                        Text(text = "构建渠道")
-                        Text(text = META.channel)
-                    }
-                    Column {
                         Text(text = "版本代码")
                         Text(text = META.versionCode.toString())
                     }

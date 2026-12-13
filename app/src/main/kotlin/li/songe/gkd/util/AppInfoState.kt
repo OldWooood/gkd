@@ -12,12 +12,9 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import li.songe.gkd.App
@@ -44,14 +41,6 @@ val systemAppInfoCacheFlow by lazy {
 }
 
 val systemAppsFlow by lazy { systemAppInfoCacheFlow.mapState(appScope) { c -> c.keys } }
-
-val visibleAppInfosFlow by lazy {
-    appInfoMapFlow.mapState(appScope) { c ->
-        c.values.filterNot { it.hidden }.sortedWith { a, b ->
-            collator.compare(a.name, b.name)
-        }
-    }
-}
 
 private val willUpdateAppIds = MutableStateFlow(emptySet<String>())
 

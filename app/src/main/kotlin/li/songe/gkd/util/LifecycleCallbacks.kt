@@ -41,19 +41,6 @@ interface OnSimpleLife {
         onCreated { stateFlow.value = true }
         onDestroyed { stateFlow.value = false }
     }
-
-    fun useAliveToast(
-        name: String,
-        delayMillis: Long = 0L,
-        loc: String = "",
-    ) {
-        onCreated {
-            toast("${name}已启动", loc = loc, delayMillis = delayMillis)
-        }
-        onDestroyed {
-            toast("${name}已关闭", loc = loc)
-        }
-    }
 }
 
 open class DefaultSimpleLifeImpl : OnSimpleLife {
