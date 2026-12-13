@@ -29,8 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
@@ -60,6 +59,7 @@ import li.songe.gkd.ui.component.AppAlertDialog
 import li.songe.gkd.ui.component.PerfIcon
 import li.songe.gkd.ui.component.PerfIconButton
 import li.songe.gkd.ui.component.PerfTopAppBar
+import li.songe.gkd.ui.component.RotatingLoadingIcon
 import li.songe.gkd.ui.component.SettingsDialog
 import li.songe.gkd.ui.component.SubsItemCard
 import li.songe.gkd.ui.component.TextMenu
@@ -173,7 +173,6 @@ fun HomePage() {
     val pageScrollState = rememberPinnedListScrollState()
     val scrollBehavior = pageScrollState.scrollBehavior
     val lazyListState = pageScrollState.listState
-    val pullToRefreshState = rememberPullToRefreshState()
 
     val onAddSubscription: () -> Unit = {
         if (refreshing) {
@@ -246,6 +245,10 @@ fun HomePage() {
                                         }
                                     })
                             } else {
+                                RefreshIconButton(
+                                    refreshing = refreshing,
+                                    onClick = vm::refresh,
+                                )
                                 PrivilegeStatusIconButton(
                                     onClick = throttle {
                                         mainVm.navigatePage(PrivilegeServiceRoute)
@@ -288,62 +291,55 @@ fun HomePage() {
                 })
         },
     ) { contentPadding ->
-        PullToRefreshBox(
-            modifier = Modifier.padding(contentPadding),
-            state = pullToRefreshState,
-            isRefreshing = refreshing,
-            onRefresh = vm::refresh,
+        LazyColumn(
+            state = lazyListState,
+            modifier = Modifier.padding(contentPadding).fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
         ) {
-            LazyColumn(
-                state = lazyListState,
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(itemHorizontalPadding / 2),
-            ) {
-                item("service-status") {
-                    ServiceStatusSection()
+            item("service-status") {
+                ServiceStatusSection()
+            }
+            item("trigger-record") {
+                TriggerRecordSection()
+            }
+            item("subs-header") {
+                SubsSectionHeader()
+            }
+            if (state == null) {
+                item("subs-state") {
+                    SubsStateText(loadableState)
                 }
-                item("trigger-record") {
-                    TriggerRecordSection()
+            } else {
+                itemsIndexed(state.subItems, key = { _, subItem -> subItem.id }) { index, subItem ->
+                    SubsItemCard(
+                        subsItem = subItem,
+                        subscription = state.subscriptions[subItem.id],
+                        index = index + 1,
+                        isSelectedMode = isSelectedMode,
+                        isSelected = selectedIds.contains(subItem.id),
+                        loadError = state.loadErrors[subItem.id],
+                        refreshError = state.refreshErrors[subItem.id],
+                        refreshing = refreshing,
+                        onOpen = {
+                            mainVm.subsSheet.show(subItem.id)
+                        },
+                        onCheckedChange = { checked ->
+                            vm.requestSubscriptionEnabled(subItem, checked)
+                        },
+                        onSelectedChange = { selectionState.toggle(subItem.id) },
+                    )
                 }
-                item("subs-header") {
-                    SubsSectionHeader()
+            }
+            if (state != null && !isSelectedMode) {
+                item("add-subs") {
+                    AddSubsItemCard(onClick = onAddSubscription)
                 }
-                if (state == null) {
-                    item("subs-state") {
-                        SubsStateText(loadableState)
-                    }
-                } else {
-                    itemsIndexed(state.subItems, key = { _, subItem -> subItem.id }) { index, subItem ->
-                        SubsItemCard(
-                            subsItem = subItem,
-                            subscription = state.subscriptions[subItem.id],
-                            index = index + 1,
-                            isSelectedMode = isSelectedMode,
-                            isSelected = selectedIds.contains(subItem.id),
-                            loadError = state.loadErrors[subItem.id],
-                            refreshError = state.refreshErrors[subItem.id],
-                            refreshing = refreshing,
-                            onOpen = {
-                                mainVm.subsSheet.show(subItem.id)
-                            },
-                            onCheckedChange = { checked ->
-                                vm.requestSubscriptionEnabled(subItem, checked)
-                            },
-                            onSelectedChange = { selectionState.toggle(subItem.id) },
-                        )
-                    }
-                }
-                if (state != null && !isSelectedMode) {
-                    item("add-subs") {
-                        AddSubsItemCard(onClick = onAddSubscription)
-                    }
-                }
-                item("settings") {
-                    SettingsSection()
-                }
-                item(ListPlaceholder.KEY, ListPlaceholder.TYPE) {
-                    Spacer(modifier = Modifier.height(EmptyHeight))
-                }
+            }
+            item("settings") {
+                SettingsSection()
+            }
+            item(ListPlaceholder.KEY, ListPlaceholder.TYPE) {
+                Spacer(modifier = Modifier.height(EmptyHeight))
             }
         }
     }
@@ -410,6 +406,28 @@ private fun SubsStateText(state: Loadable<HomeSubsUiState>) {
             } else {
                 MaterialTheme.colorScheme.error
             },
+        )
+    }
+}
+
+@Composable
+private fun RefreshIconButton(refreshing: Boolean, onClick: () -> Unit) {
+    if (refreshing) {
+        Box(
+            modifier = Modifier.size(48.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            RotatingLoadingIcon(
+                loading = true,
+                modifier = Modifier.semantics { contentDescription = "正在刷新订阅" },
+            )
+        }
+    } else {
+        PerfIconButton(
+            imageVector = PerfIcon.Autorenew,
+            onClickLabel = "刷新订阅",
+            contentDescription = "刷新订阅",
+            onClick = throttle(onClick),
         )
     }
 }
