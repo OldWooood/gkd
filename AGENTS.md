@@ -11,9 +11,9 @@
 ## 发布流程（手动发版，不依赖 CI）
 
 - 版本号在 `app/build.gradle.kts`：`versionCode + 1`，`versionName` 升 patch 位，独立 `chore: bump version to X.Y.Z` 提交。
-- `CHANGELOG.md` 顶部写本版条目，直接作为 Release notes；不含“更新方式”段落。
+- `CHANGELOG.md` 顶部写本版条目；发版时只截取顶部条目（`# 更新内容` 及其下第一组条目）存入临时 notes 文件作为 Release notes，不要把整份 `CHANGELOG.md` 传上去；不含“更新方式”段落。
 - 本地签名打包：`./gradlew :app:assembleRelease`（读根目录 `key.properties` + 本地 jks），产物 `app/build/outputs/apk/release/`（设 `GKD_RENAME_APK_FLAG=1` 时为 `gkd-vX.Y.Z.apk`）。
-- 建 Release：`gh release create vX.Y.Z --title "Release vX.Y.Z" --notes-file CHANGELOG.md <apk>`。
+- 建 Release：`gh release create vX.Y.Z --title "Release vX.Y.Z" --notes-file <截取后的临时 notes 文件> <apk>`。
 - 每次 Release 必须附带 `update.json`（应用内“检测更新”拉 `releases/latest/download/update.json`），字段：
   - `versionCode`/`versionName` 与本次版本一致；`downloadUrl` 填 APK 附件名（相对路径）；`fileSize` 填附件精确字节数；`changelog` 一句话；`versionLogs` 至少含本版 `{name, code, desc}`。
   - 上传：`gh release upload vX.Y.Z update.json`，上传后用 `curl -sL .../releases/latest/download/update.json` 验证。
