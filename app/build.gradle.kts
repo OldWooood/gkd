@@ -32,8 +32,8 @@ android {
     namespace = "li.songe.gkd"
     defaultConfig {
         applicationId = "li.songe.gkd"
-        versionCode = 117
-        versionName = "1.13.24"
+        versionCode = 118
+        versionName = "1.13.25"
 
         androidResources {
             localeFilters += listOf("zh-rCN", "en")
