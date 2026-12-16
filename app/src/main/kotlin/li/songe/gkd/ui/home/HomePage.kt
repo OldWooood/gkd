@@ -2,8 +2,14 @@ package li.songe.gkd.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +29,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +42,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import li.songe.gkd.R
 import li.songe.gkd.priv.PrivilegeServiceStatus
@@ -64,6 +74,7 @@ import li.songe.gkd.ui.component.SettingsDialog
 import li.songe.gkd.ui.component.SubsItemCard
 import li.songe.gkd.ui.component.TextMenu
 import li.songe.gkd.ui.component.TextSwitch
+import li.songe.gkd.ui.component.TooltipIconButtonBox
 import li.songe.gkd.ui.component.rememberMultiSelectionState
 import li.songe.gkd.ui.component.rememberPinnedListScrollState
 import li.songe.gkd.ui.share.ListPlaceholder
@@ -412,23 +423,56 @@ private fun SubsStateText(state: Loadable<HomeSubsUiState>) {
 
 @Composable
 private fun RefreshIconButton(refreshing: Boolean, onClick: () -> Unit) {
-    if (refreshing) {
-        Box(
-            modifier = Modifier.size(48.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            RotatingLoadingIcon(
-                loading = true,
-                modifier = Modifier.semantics { contentDescription = "正在刷新订阅" },
-            )
+    val scope = rememberCoroutineScope()
+    val clickRotation = remember { Animatable(0f) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.86f else 1f,
+        animationSpec = tween(durationMillis = 120),
+        label = "refreshIconPressScale",
+    )
+    val description = if (refreshing) "正在刷新订阅" else "刷新订阅"
+    val handleClick = throttle(fn = {
+        if (!refreshing) {
+            scope.launch {
+                clickRotation.animateTo(
+                    targetValue = clickRotation.value + 360f,
+                    animationSpec = tween(
+                        durationMillis = 420,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
+            onClick()
         }
-    } else {
-        PerfIconButton(
-            imageVector = PerfIcon.Autorenew,
-            onClickLabel = "刷新订阅",
-            contentDescription = "刷新订阅",
-            onClick = throttle(onClick),
-        )
+    })
+    TooltipIconButtonBox(contentDescription = description) {
+        IconButton(
+            onClick = handleClick,
+            enabled = !refreshing,
+            interactionSource = interactionSource,
+            colors = IconButtonDefaults.iconButtonColors(
+                contentColor = LocalContentColor.current,
+                disabledContentColor = LocalContentColor.current,
+            ),
+            modifier = Modifier.semantics {
+                onClick(label = description, action = null)
+            },
+        ) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer(
+                        scaleX = pressScale,
+                        scaleY = pressScale,
+                        rotationZ = clickRotation.value,
+                    )
+                    .semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) {
+                RotatingLoadingIcon(loading = refreshing)
+            }
+        }
     }
 }
 

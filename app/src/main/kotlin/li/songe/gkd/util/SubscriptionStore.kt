@@ -6,12 +6,16 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.encodeToStream
+import li.songe.gkd.appScope
 import li.songe.gkd.data.RawSubscription
 import li.songe.gkd.data.SPLASH_GROUP_NAME_PREFIX
 import li.songe.gkd.data.SubsConfig
@@ -23,6 +27,9 @@ import li.songe.json5.decodeFromJson5String
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.atomic.AtomicInteger
 
 // 历史版本内置的本地订阅 id, 仅用于清理旧版本残留数据
 private const val LEGACY_LOCAL_SUBS_ID = -2L
@@ -59,12 +66,29 @@ sealed interface SubscriptionResult {
 
 object SubscriptionStore {
     private val updateMutex = MutexState()
+    private val inFlightCount = AtomicInteger(0)
+    private val inFlightFlow = MutableStateFlow(false)
+
+    private fun enterInFlight(): Boolean {
+        if (!inFlightCount.compareAndSet(0, 1)) return false
+        inFlightFlow.value = true
+        return true
+    }
+
+    private fun exitInFlight() {
+        if (inFlightCount.decrementAndGet() == 0) {
+            inFlightFlow.value = false
+        }
+    }
 
     val snapshotFlow: StateFlow<Loadable<SubscriptionSnapshot>>
         field = MutableStateFlow<Loadable<SubscriptionSnapshot>>(Loadable.Loading)
-    val updating = updateMutex.state
+    val updating: StateFlow<Boolean> =
+        combine(updateMutex.state, inFlightFlow) { locked, inFlight ->
+            locked || inFlight
+        }.stateIn(appScope, SharingStarted.Eagerly, false)
     val isBusy: Boolean
-        get() = updateMutex.mutex.isLocked
+        get() = updateMutex.mutex.isLocked || inFlightCount.get() > 0
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         removeLegacyLocalSubscription()
@@ -209,81 +233,86 @@ object SubscriptionStore {
         }
 
         if (updateMutex.mutex.isLocked) return@withContext SubscriptionResult.Busy
-        // 下载与解析在锁外完成, 锁内只做校验与落盘
-        val downloaded = try {
-            downloadText(url, MAX_SUBSCRIPTION_BYTES)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            LogUtils.d(e)
-            return@withContext failure(
-                "下载订阅文件失败\n${e.message}".trimEnd(),
-                e,
-            )
-        }
-        val responseEtag = downloaded.etag
-        val responseLastModified = downloaded.lastModified
-        val text = downloaded.text
-        val subscription = try {
-            filterSplashGroups(RawSubscription.parse(text))
-        } catch (e: Exception) {
-            e.printStackTrace()
-            LogUtils.d(e)
-            return@withContext failure(
-                "解析订阅文件失败\n${e.message}".trimEnd(),
-                e,
-            )
-        }
-        var result: SubscriptionResult = SubscriptionResult.Busy
-        updateMutex.withStateLock {
-            val duplicateByUrl = DbSet.subsItemDao.queryByUpdateUrl(url)
-            if (duplicateByUrl != null && duplicateByUrl.id != oldItem?.id) {
-                result = failure("已有相同链接订阅")
-                return@withStateLock
-            }
-            if (oldItem == null && DbSet.subsItemDao.queryById(subscription.id) != null) {
-                result = failure("订阅已存在")
-                return@withStateLock
-            }
-            if (oldItem != null && oldItem.id != subscription.id) {
-                result = failure("订阅id不对应")
-                return@withStateLock
-            }
-            if (subscription.id < 0) {
-                result = failure(
-                    "订阅id不可为${subscription.id}\n负数id为内部使用",
-                )
-                return@withStateLock
-            }
-            val newItem = oldItem?.copy(
-                updateUrl = url,
-                etag = responseEtag,
-                lastModified = responseLastModified,
-            ) ?: SubsItem(
-                id = subscription.id,
-                updateUrl = url,
-                etag = responseEtag,
-                lastModified = responseLastModified,
-                order = (DbSet.subsItemDao.queryMaxOrder() ?: 0) + 1,
-            )
-            try {
-                saveLocked(
-                    subscription = subscription,
-                    newItem = newItem,
-                    insertItem = oldItem == null,
-                )
+        if (!enterInFlight()) return@withContext SubscriptionResult.Busy
+        try {
+            // 下载与解析在锁外完成, 锁内只做校验与落盘
+            val downloaded = try {
+                downloadText(url, MAX_SUBSCRIPTION_BYTES)
             } catch (e: Exception) {
-                setUpdateError(oldItem?.id ?: subscription.id, e)
-                result = SubscriptionResult.Failure(
-                    "保存订阅文件失败\n${e.message}".trimEnd(),
+                e.printStackTrace()
+                LogUtils.d(e)
+                return@withContext failure(
+                    "下载订阅文件失败\n${e.message}".trimEnd(),
                     e,
                 )
-                return@withStateLock
             }
-            result = SubscriptionResult.Success(
-                if (oldItem == null) "成功添加订阅" else "成功修改订阅",
-            )
+            val responseEtag = downloaded.etag
+            val responseLastModified = downloaded.lastModified
+            val text = downloaded.text
+            val subscription = try {
+                filterSplashGroups(RawSubscription.parse(text))
+            } catch (e: Exception) {
+                e.printStackTrace()
+                LogUtils.d(e)
+                return@withContext failure(
+                    "解析订阅文件失败\n${e.message}".trimEnd(),
+                    e,
+                )
+            }
+            var result: SubscriptionResult = SubscriptionResult.Busy
+            updateMutex.withStateLock {
+                val duplicateByUrl = DbSet.subsItemDao.queryByUpdateUrl(url)
+                if (duplicateByUrl != null && duplicateByUrl.id != oldItem?.id) {
+                    result = failure("已有相同链接订阅")
+                    return@withStateLock
+                }
+                if (oldItem == null && DbSet.subsItemDao.queryById(subscription.id) != null) {
+                    result = failure("订阅已存在")
+                    return@withStateLock
+                }
+                if (oldItem != null && oldItem.id != subscription.id) {
+                    result = failure("订阅id不对应")
+                    return@withStateLock
+                }
+                if (subscription.id < 0) {
+                    result = failure(
+                        "订阅id不可为${subscription.id}\n负数id为内部使用",
+                    )
+                    return@withStateLock
+                }
+                val newItem = oldItem?.copy(
+                    updateUrl = url,
+                    etag = responseEtag,
+                    lastModified = responseLastModified,
+                ) ?: SubsItem(
+                    id = subscription.id,
+                    updateUrl = url,
+                    etag = responseEtag,
+                    lastModified = responseLastModified,
+                    order = (DbSet.subsItemDao.queryMaxOrder() ?: 0) + 1,
+                )
+                try {
+                    saveLocked(
+                        subscription = subscription,
+                        newItem = newItem,
+                        insertItem = oldItem == null,
+                    )
+                } catch (e: Exception) {
+                    setUpdateError(oldItem?.id ?: subscription.id, e)
+                    result = SubscriptionResult.Failure(
+                        "保存订阅文件失败\n${e.message}".trimEnd(),
+                        e,
+                    )
+                    return@withStateLock
+                }
+                result = SubscriptionResult.Success(
+                    if (oldItem == null) "成功添加订阅" else "成功修改订阅",
+                )
+            }
+            result
+        } finally {
+            exitInFlight()
         }
-        result
     }
 
     suspend fun refresh(): SubscriptionResult = withContext(Dispatchers.IO) {
@@ -291,81 +320,99 @@ object SubscriptionStore {
             return@withContext SubscriptionResult.Busy
         }
         if (updateMutex.mutex.isLocked) return@withContext SubscriptionResult.Busy
-        var result: SubscriptionResult = SubscriptionResult.Busy
-        var entries: List<SubsEntry> = emptyList()
-        updateMutex.withStateLock {
-            val items = try {
-                DbSet.subsItemDao.queryAll()
-            } catch (e: Exception) {
-                if (snapshotFlow.value !is Loadable.Ready) {
-                    snapshotFlow.value = Loadable.Failure(e)
-                }
-                throw e
-            }
-            val currentSnapshot = snapshotFlow.value.value
-            val missingItems = if (currentSnapshot == null) {
-                items
-            } else {
-                items.filter { item -> item.id !in currentSnapshot.subscriptions }
-            }
-            val snapshot = refreshRawSubscriptions(
-                items = missingItems,
-                previous = currentSnapshot ?: SubscriptionSnapshot(),
-            )
-            entries = buildSubsEntries(items, snapshot.subscriptions)
-            if (entries.isNotEmpty() && !NetworkUtils.isAvailable()) {
-                result = SubscriptionResult.Failure("网络不可用")
-                return@withStateLock
-            }
-        }
-        if (result is SubscriptionResult.Failure) return@withContext result
-        if (entries.isEmpty()) {
-            return@withContext SubscriptionResult.Success("暂无更新")
-        }
-        // 并行下载在锁外完成, 锁内只提交结果
-        LogUtils.d("开始检测更新")
-        val semaphore = Semaphore(REFRESH_FETCH_PARALLELISM)
-        val fetched = coroutineScope {
-            entries.map { entry ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        entry to runCatching { fetchUpdate(entry) }
+        if (!enterInFlight()) return@withContext SubscriptionResult.Busy
+        try {
+            var result: SubscriptionResult = SubscriptionResult.Busy
+            var entries: List<SubsEntry> = emptyList()
+            updateMutex.withStateLock {
+                val items = try {
+                    DbSet.subsItemDao.queryAll()
+                } catch (e: Exception) {
+                    if (snapshotFlow.value !is Loadable.Ready) {
+                        snapshotFlow.value = Loadable.Failure(e)
                     }
+                    throw e
                 }
-            }.awaitAll()
-        }
-        updateMutex.withStateLock {
-            var successCount = 0
-            fetched.forEach { (entry, fetchResult) ->
-                val fetchedUpdate = fetchResult.getOrElse { e ->
-                    val error = (e as? Exception) ?: Exception(e)
-                    setUpdateError(entry.subsItem.id, error)
-                    LogUtils.d("检测更新失败", e.message)
-                    return@forEach
-                }
-                if (fetchedUpdate != null) {
-                    try {
-                        saveLocked(fetchedUpdate.subscription)
-                        DbSet.subsItemDao.updateConditionalHeaders(
-                            id = entry.subsItem.id,
-                            etag = fetchedUpdate.etag,
-                            lastModified = fetchedUpdate.lastModified,
-                        )
-                        successCount++
-                    } catch (e: Exception) {
-                        setUpdateError(entry.subsItem.id, e)
-                        LogUtils.d("保存更新失败", e.message)
-                    }
+                val currentSnapshot = snapshotFlow.value.value
+                val missingItems = if (currentSnapshot == null) {
+                    items
                 } else {
-                    clearUpdateError(entry.subsItem.id)
+                    items.filter { item -> item.id !in currentSnapshot.subscriptions }
+                }
+                val snapshot = refreshRawSubscriptions(
+                    items = missingItems,
+                    previous = currentSnapshot ?: SubscriptionSnapshot(),
+                )
+                entries = buildSubsEntries(items, snapshot.subscriptions)
+                if (entries.isNotEmpty() && !NetworkUtils.isAvailable()) {
+                    result = SubscriptionResult.Failure("网络不可用")
+                    return@withStateLock
                 }
             }
-            result = SubscriptionResult.Success(
-                if (successCount > 0) "更新 $successCount 条订阅" else "暂无更新",
-            )
-            LogUtils.d("结束检测更新")
+            if (result is SubscriptionResult.Failure) return@withContext result
+            if (entries.isEmpty()) {
+                return@withContext SubscriptionResult.Success("暂无更新")
+            }
+            // 并行下载在锁外完成, 锁内只提交仍有效的条目
+            LogUtils.d("开始检测更新")
+            val semaphore = Semaphore(REFRESH_FETCH_PARALLELISM)
+            val fetched = coroutineScope {
+                entries.map { entry ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            entry to runCatching { fetchUpdate(entry) }
+                        }
+                    }
+                }.awaitAll()
+            }
+            updateMutex.withStateLock {
+                val currentItems = DbSet.subsItemDao.queryAll().associateBy { it.id }
+                var successCount = 0
+                fetched.forEach { (entry, fetchResult) ->
+                    val currentItem = currentItems[entry.subsItem.id]
+                    val currentSubscription = snapshotFlow.value.value
+                        ?.subscriptions
+                        ?.get(entry.subsItem.id)
+                    // 下载期间条目可能被删除、换链接或编辑，旧结果不能覆盖新状态
+                    if (
+                        currentItem == null ||
+                        currentItem.updateUrl != entry.subsItem.updateUrl ||
+                        currentSubscription !== entry.subscription
+                    ) {
+                        return@forEach
+                    }
+                    val fetchedUpdate = fetchResult.getOrElse { e ->
+                        val error = (e as? Exception) ?: Exception(e)
+                        setUpdateError(entry.subsItem.id, error)
+                        LogUtils.d("检测更新失败", e.message)
+                        return@forEach
+                    }
+                    if (fetchedUpdate != null) {
+                        try {
+                            saveLocked(fetchedUpdate.subscription)
+                            DbSet.subsItemDao.updateConditionalHeaders(
+                                id = entry.subsItem.id,
+                                etag = fetchedUpdate.etag,
+                                lastModified = fetchedUpdate.lastModified,
+                            )
+                            successCount++
+                        } catch (e: Exception) {
+                            setUpdateError(entry.subsItem.id, e)
+                            LogUtils.d("保存更新失败", e.message)
+                        }
+                    } else {
+                        clearUpdateError(entry.subsItem.id)
+                    }
+                }
+                result = SubscriptionResult.Success(
+                    if (successCount > 0) "更新 $successCount 条订阅" else "暂无更新",
+                )
+                LogUtils.d("结束检测更新")
+            }
+            result
+        } finally {
+            exitInFlight()
         }
-        result
     }
 
     private suspend fun saveLocked(
@@ -384,37 +431,39 @@ object SubscriptionStore {
         var backupMade = false
         if (file.exists()) {
             backupFile.delete()
-            check(file.renameTo(backupFile)) { "备份订阅文件失败: ${file.name}" }
+            file.copyTo(backupFile, overwrite = true)
             backupMade = true
         }
         try {
             writeAtomic(file) { output -> json.encodeToStream(subscription, output) }
-            try {
-                DbSet.withTransaction {
-                    if (newItem != null) {
-                        if (insertItem) {
-                            DbSet.subsItemDao.insert(newItem)
-                        } else {
-                            DbSet.subsItemDao.update(newItem)
-                        }
-                    }
-                    DbSet.subsItemDao.updateMtime(id, System.currentTimeMillis())
-                    val previousSubscription = snapshot.subscriptions[id]
-                    if (previousSubscription == null ||
-                        groupKeySignature(previousSubscription) != groupKeySignature(subscription)
-                    ) {
-                        cleanupConfigs(id, subscription)
+            DbSet.withTransaction {
+                if (newItem != null) {
+                    if (insertItem) {
+                        DbSet.subsItemDao.insert(newItem)
+                    } else {
+                        DbSet.subsItemDao.update(newItem)
                     }
                 }
-            } catch (e: Exception) {
-                runCatching { AtomicFile(file).delete() }
-                    .exceptionOrNull()?.let(e::addSuppressed)
-                throw e
+                DbSet.subsItemDao.updateMtime(id, System.currentTimeMillis())
+                val previousSubscription = snapshot.subscriptions[id]
+                if (previousSubscription == null ||
+                    groupKeySignature(previousSubscription) != groupKeySignature(subscription)
+                ) {
+                    cleanupConfigs(id, subscription)
+                }
             }
         } catch (e: Exception) {
             runCatching {
-                AtomicFile(file).delete()
-                if (backupMade) backupFile.renameTo(file)
+                if (backupMade) {
+                    Files.move(
+                        backupFile.toPath(),
+                        file.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE,
+                    )
+                } else {
+                    AtomicFile(file).delete()
+                }
             }.exceptionOrNull()?.let(e::addSuppressed)
             throw e
         }

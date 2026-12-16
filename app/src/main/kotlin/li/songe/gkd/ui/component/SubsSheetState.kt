@@ -24,7 +24,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,7 +84,8 @@ class SubsSheetState {
         requestedSubsId: Long?,
         onRenderedSubsIdChange: (Long?) -> Unit,
     ) {
-        val scope = rememberCoroutineScope()
+        val mainVm = LocalMainViewModel.current
+        val scope = mainVm.scope
         val subsItemsState by subsItemsFlow.collectAsStateWithLifecycle()
         val subsItems = (subsItemsState as? Loadable.Ready)?.value ?: emptyList()
         val subsItem = subsItems.find { it.id == renderedSubsId }
@@ -95,7 +95,6 @@ class SubsSheetState {
             }
         }
         if (subsItem != null) {
-            val mainVm = LocalMainViewModel.current
             val subsIdToRawState by subsMapFlow.collectAsStateWithLifecycle()
             val subsIdToRaw = (subsIdToRawState as? Loadable.Ready)?.value ?: emptyMap()
             val scrollState = rememberScrollState()

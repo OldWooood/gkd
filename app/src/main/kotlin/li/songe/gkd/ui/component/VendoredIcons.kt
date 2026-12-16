@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 // 本地内联的 Material 图标路径数据(原 material-icons-extended), 仅包含应用实际使用的图标
-internal object VendoredIcons {
+object VendoredIcons {
     val Block: ImageVector = ImageVector.Builder(
         name = "Block", defaultWidth = 24.dp, defaultHeight = 24.dp,
         viewportWidth = 24f, viewportHeight = 24f,

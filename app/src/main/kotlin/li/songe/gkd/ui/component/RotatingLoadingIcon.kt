@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.ceil
 import kotlin.math.sin
 
 @Composable
@@ -38,7 +39,7 @@ fun RotatingLoadingIcon(
             )
         } else if (rotation.value != 0f) {
             rotation.animateTo(
-                targetValue = rotation.value + 180f,
+                targetValue = ceil(rotation.value / 360f) * 360f,
                 animationSpec = tween(
                     durationMillis = 250,
                     easing = { x -> sin(Math.PI / 2 * x).toFloat() }
