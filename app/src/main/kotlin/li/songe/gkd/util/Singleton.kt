@@ -1,8 +1,12 @@
 package li.songe.gkd.util
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
@@ -11,6 +15,7 @@ import java.io.IOException
 import java.text.Collator
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 
 val json by lazy {
@@ -86,21 +91,42 @@ suspend fun downloadToFile(
     target: File,
     onProgress: (bytesDownloaded: Long) -> Unit,
 ): Long = withContext(Dispatchers.IO) {
-    downloadToFileBlocking(url, target, onProgress)
+    val activeCall = AtomicReference<Call?>(null)
+    val completion = coroutineContext[Job]?.invokeOnCompletion { cause ->
+        if (cause is CancellationException) {
+            activeCall.get()?.cancel()
+        }
+    }
+    try {
+        runInterruptible {
+            downloadToFileBlocking(url, target, onProgress) { call ->
+                activeCall.set(call)
+            }
+        }
+    } finally {
+        completion?.dispose()
+        activeCall.get()?.cancel()
+    }
 }
 
 private fun downloadToFileBlocking(
     url: String,
     target: File,
     onProgress: (bytesDownloaded: Long) -> Unit,
+    onCallCreated: (Call) -> Unit = {},
 ): Long {
     var attempt = 0
     while (true) {
         attempt++
+        if (Thread.currentThread().isInterrupted) {
+            throw CancellationException("下载已取消")
+        }
         try {
-            httpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            val call = httpClient.newCall(Request.Builder().url(url).build())
+            onCallCreated(call)
+            call.execute().use { response ->
                 if (response.code in 500..599 && attempt < HTTP_MAX_ATTEMPTS) {
-                    Thread.sleep(200L shl attempt)
+                    sleepBeforeRetry(attempt)
                     return@use
                 }
                 if (response.code !in 200..299) {
@@ -111,6 +137,9 @@ private fun downloadToFileBlocking(
                 val buffer = ByteArray(8192)
                 target.outputStream().use { out ->
                     while (true) {
+                        if (Thread.currentThread().isInterrupted) {
+                            throw CancellationException("下载已取消")
+                        }
                         val n = source.read(buffer)
                         if (n == -1) break
                         out.write(buffer, 0, n)
@@ -121,9 +150,21 @@ private fun downloadToFileBlocking(
                 return total
             }
         } catch (e: IOException) {
+            if (Thread.currentThread().isInterrupted) {
+                throw CancellationException("下载已取消")
+            }
             if (attempt >= HTTP_MAX_ATTEMPTS) throw e
-            Thread.sleep(200L shl attempt)
+            sleepBeforeRetry(attempt)
         }
+    }
+}
+
+private fun sleepBeforeRetry(attempt: Int) {
+    try {
+        Thread.sleep(200L shl attempt)
+    } catch (e: InterruptedException) {
+        Thread.currentThread().interrupt()
+        throw CancellationException("下载已取消")
     }
 }
 

@@ -13,8 +13,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import li.songe.gkd.ui.style.itemPadding
@@ -36,8 +34,13 @@ fun TextSwitch(
     onClick: (() -> Unit)? = { onCheckedChange?.invoke(!checked) },
     onClickLabel: String? = "切换${title}状态",
 ) {
+    val throttledOnClick = throttle(fn = { onClick?.invoke() })
     val topModifier = if (onClick != null) {
-        modifier.clickable(onClick = onClick, onClickLabel = onClickLabel)
+        modifier.clickable(
+            enabled = enabled,
+            onClick = throttledOnClick,
+            onClickLabel = onClickLabel,
+        )
     } else {
         modifier
     }
@@ -90,9 +93,7 @@ fun TextSwitch(
             checked = checked,
             enabled = enabled,
             onCheckedChange = onCheckedChange?.let { throttle(fn = it) },
-            modifier = Modifier.semantics {
-                this.stateDescription = title + if (checked) "已开启" else "已关闭"
-            }
+            stateDescription = title + if (checked) "已开启" else "已关闭",
         )
     }
 }

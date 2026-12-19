@@ -234,7 +234,7 @@ fun updateSystemDefaultAppId() {
         ?.let(ComponentName::unflattenFromString)?.packageName ?: ""
     val launcherCn = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         .resolveActivity(app.packageManager)
-    launcherAppId = launcherCn.packageName
+    launcherAppId = launcherCn?.packageName.orEmpty()
 }
 
 private val actionLogMutex = Mutex()

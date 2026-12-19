@@ -2,6 +2,7 @@ package li.songe.gkd.ui.component
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,8 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +48,7 @@ fun SubsItemCard(
     onOpen: () -> Unit,
     onCheckedChange: ((Boolean) -> Unit),
     onSelectedChange: (() -> Unit)? = null,
+    onLongClick: () -> Unit = {},
 ) {
     val onClick: () -> Unit = {
         when {
@@ -65,7 +65,6 @@ fun SubsItemCard(
         tween()
     )
     Card(
-        onClick = onClick,
         modifier = modifier
             .padding(horizontal = itemHorizontalPadding)
             .semantics {
@@ -74,9 +73,13 @@ fun SubsItemCard(
                 } else {
                     if (subsItem.enable) "已启用" else "已禁用"
                 }
-                this.onClick(label = "查看订阅详情", action = null)
-                this.onLongClick(label = "进入多选模式", action = null)
-            },
+            }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onClickLabel = if (isSelectedMode) "切换选中状态" else "查看订阅详情",
+                onLongClickLabel = "进入多选模式",
+            ),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = containerColor.value

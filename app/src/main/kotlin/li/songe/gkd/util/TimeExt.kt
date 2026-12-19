@@ -29,13 +29,14 @@ fun formatTimeAgo(timestamp: Long): String {
     }
 }
 
-private val formatDateMap by lazy { hashMapOf<String, SimpleDateFormat>() }
+private val formatDateMap = ThreadLocal.withInitial { hashMapOf<String, SimpleDateFormat>() }
 
 fun Long.format(formatStr: String): String {
-    var df = formatDateMap[formatStr]
-    if (df == null) {
-        df = SimpleDateFormat(formatStr, Locale.getDefault())
-        formatDateMap[formatStr] = df
+    val map = formatDateMap.get() ?: hashMapOf<String, SimpleDateFormat>().also {
+        formatDateMap.set(it)
+    }
+    val df = map.getOrPut(formatStr) {
+        SimpleDateFormat(formatStr, Locale.getDefault())
     }
     return df.format(this)
 }

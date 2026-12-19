@@ -9,9 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import li.songe.gkd.a11y.selectorTypeModel
 import li.songe.gkd.util.LogUtils
@@ -141,7 +139,10 @@ data class RawSubscription(
             if (value == null) return false
             if (exclude?.contains(value) == true) return false
             if (include?.contains(value) == false) return false
-            if (patternRegex?.matches(value) == false) return false
+            if (pattern != null) {
+                val regex = patternRegex ?: return false
+                if (!regex.matches(value)) return false
+            }
             return true
         }
     }
@@ -556,15 +557,31 @@ data class RawSubscription(
             }
         }
 
+        private fun JsonObject?.getJsonArrayOrNull(key: String): JsonArray? {
+            return when (val element = this?.get(key)) {
+                null, JsonNull -> null
+                is JsonArray -> element
+                else -> error("Element $element is not a Array")
+            }
+        }
+
+        private fun JsonObject?.getJsonContent(key: String): String? {
+            return when (val element = this?.get(key)) {
+                null, JsonNull -> null
+                is JsonPrimitive -> element.content
+                else -> error("Element $element is not a primitive")
+            }
+        }
+
         private fun getPosition(jsonObject: JsonObject?, useSelf: Boolean = false): Position? {
             return when (val element = if (useSelf) jsonObject else jsonObject?.get("position")) {
                 is JsonObject -> Position(
-                    left = element["left"]?.jsonPrimitive?.content,
-                    bottom = element["bottom"]?.jsonPrimitive?.content,
-                    top = element["top"]?.jsonPrimitive?.content,
-                    right = element["right"]?.jsonPrimitive?.content,
-                    x = element["x"]?.jsonPrimitive?.content,
-                    y = element["y"]?.jsonPrimitive?.content,
+                    left = element.getJsonContent("left"),
+                    bottom = element.getJsonContent("bottom"),
+                    top = element.getJsonContent("top"),
+                    right = element.getJsonContent("right"),
+                    x = element.getJsonContent("x"),
+                    y = element.getJsonContent("y"),
                 )
 
                 else -> null
@@ -833,7 +850,7 @@ data class RawSubscription(
                 matchAnyApp = getBoolean(jsonObject, "matchAnyApp"),
                 matchSystemApp = getBoolean(jsonObject, "matchSystemApp"),
                 matchLauncher = getBoolean(jsonObject, "matchLauncher"),
-                apps = jsonObject["apps"]?.jsonArray?.mapIndexed { index, jsonElement ->
+                apps = jsonObject.getJsonArrayOrNull("apps")?.mapIndexed { index, jsonElement ->
                     jsonToGlobalApp(
                         jsonElement.jsonObject, index
                     )
@@ -871,12 +888,12 @@ data class RawSubscription(
                 matchSystemApp = getBoolean(jsonObject, "matchSystemApp"),
                 matchAnyApp = getBoolean(jsonObject, "matchAnyApp"),
                 matchLauncher = getBoolean(jsonObject, "matchLauncher"),
-                apps = jsonObject["apps"]?.jsonArray?.mapIndexed { index, jsonElement ->
+                apps = jsonObject.getJsonArrayOrNull("apps")?.mapIndexed { index, jsonElement ->
                     jsonToGlobalApp(
                         jsonElement.jsonObject, index
                     )
                 }?.distinctByIfAny { it.id },
-                rules = (jsonObject["rules"]?.jsonArray?.map { jsonElement ->
+                rules = (jsonObject.getJsonArrayOrNull("rules")?.map { jsonElement ->
                     jsonToGlobalRule(jsonElement.jsonObject)
                 } ?: emptyList()).distinctNotNullBy { it.key },
                 order = getInt(jsonObject, "order"),
@@ -897,14 +914,14 @@ data class RawSubscription(
                 updateUrl = getString(rootJson, "updateUrl"),
                 supportUri = getString(rootJson, "supportUri"),
                 checkUpdateUrl = getString(rootJson, "checkUpdateUrl"),
-                apps = (rootJson["apps"]?.jsonArray?.mapIndexed { index, jsonElement ->
+                apps = (rootJson.getJsonArrayOrNull("apps")?.mapIndexed { index, jsonElement ->
                     jsonToAppRaw(
                         jsonElement.jsonObject,
                         index
                     )
                 } ?: emptyList()).filterIfNotAll { it.groups.isNotEmpty() }
                     .distinctByIfAny { it.id },
-                globalGroups = (rootJson["globalGroups"]?.jsonArray?.mapIndexed { index, jsonElement ->
+                globalGroups = (rootJson.getJsonArrayOrNull("globalGroups")?.mapIndexed { index, jsonElement ->
                     jsonToGlobalGroup(jsonElement.jsonObject, index)
                 } ?: emptyList()).distinctByIfAny { it.key }
             )

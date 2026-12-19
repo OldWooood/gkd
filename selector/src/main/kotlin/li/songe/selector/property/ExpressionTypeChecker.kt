@@ -262,7 +262,23 @@ private fun parameterMismatches(
     call.arguments.indices.forEach { index ->
         val actualType = when (val argument = arguments[index]) {
             is TypeInferenceResult.Known -> argument.type
-            TypeInferenceResult.NullValue, TypeInferenceResult.Invalid -> return@forEach
+            TypeInferenceResult.NullValue -> {
+                if (method.name == "equal" || method.name == "notEqual") return@forEach
+                val argumentExpression = call.arguments[index]
+                failures.add(
+                    TypeCheckFailure(
+                        kind = SelectorTypeErrorKind.ArgumentTypeMismatch,
+                        positionValue = argumentExpression,
+                        expression = SelectorPrinter.render(argumentExpression),
+                        expected = method.params[index].displayName,
+                        actual = "null",
+                    ),
+                )
+                if (failures.size >= limit) return failures
+                return@forEach
+            }
+
+            TypeInferenceResult.Invalid -> return@forEach
             null -> error("Missing call argument type")
         }
         if (actualType != method.params[index].type) {

@@ -103,10 +103,13 @@ internal class CompiledUnitSelector(
     }
 
     fun hasSlowTraversal(options: MatchOptions): Boolean = relations.indices.any { index ->
-            val relation = relations[index]
-            relation.operator == RelationOperator.Descendant &&
-                    !(options.fastQuery && propertySelectors[index].fastQueryList?.isNotEmpty() == true)
-        }
+        val relation = relations[index]
+        val target = propertySelectors[index]
+        relation.operator == RelationOperator.Descendant &&
+                !(relation.isMatchAnyDescendant &&
+                        options.fastQuery &&
+                        target.fastQueryList?.isNotEmpty() == true)
+    }
 
     fun collectTypeFailures(collector: TypeCheckCollector) {
         for (propertySelector in propertySelectors) {
@@ -134,19 +137,31 @@ internal class CompiledUnitSelector(
                 if (
                     operatorValid &&
                     leftType is TypeInferenceResult.Known &&
-                    rightType is TypeInferenceResult.Known &&
-                    leftType.type != rightType.type
+                    rightType is TypeInferenceResult.Known
                 ) {
-                    collector.report(
-                        TypeCheckFailure(
-                            kind = SelectorTypeErrorKind.OperandTypeMismatch,
-                            positionValue = expression,
-                            expression = SelectorPrinter.render(expression),
-                            expected = leftType.type.displayName,
-                            actual = rightType.type.displayName,
-                        ),
-                    )
-                    if (collector.isFull) return
+                    if (!expression.operator.allowInferredTypes(leftType.type, rightType.type)) {
+                        collector.report(
+                            TypeCheckFailure(
+                                kind = SelectorTypeErrorKind.OperatorTypeMismatch,
+                                positionValue = expression,
+                                expression = SelectorPrinter.render(expression),
+                                expected = expression.operator.expectedOperandDescription,
+                                actual = "${leftType.type.displayName} and ${rightType.type.displayName}",
+                            ),
+                        )
+                        if (collector.isFull) return
+                    } else if (leftType.type != rightType.type) {
+                        collector.report(
+                            TypeCheckFailure(
+                                kind = SelectorTypeErrorKind.OperandTypeMismatch,
+                                positionValue = expression,
+                                expression = SelectorPrinter.render(expression),
+                                expected = leftType.type.displayName,
+                                actual = rightType.type.displayName,
+                            ),
+                        )
+                        if (collector.isFull) return
+                    }
                 }
             }
         }

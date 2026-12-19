@@ -126,8 +126,7 @@ fun String.isValidActivityId(): Boolean {
     while (i < length) {
         val c = get(i)
         if (c == '.') {
-            i++
-            if (getOrNull(i)?.isAsciiClassVar() == false) {
+            if (getOrNull(i + 1)?.isAsciiClassVar() != true) {
                 return false
             }
         } else if (!c.isAsciiClassVar()) {

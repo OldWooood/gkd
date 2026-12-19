@@ -187,10 +187,6 @@ fun ActionLogPage(route: ActionLogRoute) {
                             actionLog.subsId, actionLog.appId, actionLog.groupKey
                         )
                     )
-                } else if (actionLog.groupType == SubsConfig.GlobalGroupType) {
-                    mainVm.navigatePage(
-                        SubsAppListRoute(actionLog.subsId)
-                    )
                 }
             },
             onToggleGlobalAppExclusion = {
@@ -372,11 +368,13 @@ private fun ActionLogDialog(
                 .padding(16.dp),
             shape = RoundedCornerShape(16.dp),
         ) {
-            ItemText(
-                text = "查看规则",
-                onClick = onOpenRule,
-            )
-            HorizontalDivider()
+            if (actionLog.groupType == SubsConfig.AppGroupType) {
+                ItemText(
+                    text = "查看规则",
+                    onClick = onOpenRule,
+                )
+                HorizontalDivider()
+            }
 
             if (actionLog.groupType == SubsConfig.GlobalGroupType) {
                 val appChecked = state.globalAppChecked

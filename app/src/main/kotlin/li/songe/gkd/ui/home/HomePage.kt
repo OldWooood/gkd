@@ -338,6 +338,11 @@ fun HomePage() {
                             vm.requestSubscriptionEnabled(subItem, checked)
                         },
                         onSelectedChange = { selectionState.toggle(subItem.id) },
+                        onLongClick = {
+                            if (!refreshing && subItems.size > 1) {
+                                selectionState.selectOnly(subItem.id)
+                            }
+                        },
                     )
                 }
             }

@@ -1,10 +1,12 @@
 package li.songe.gkd.ui
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import li.songe.gkd.data.ActionLog
 import li.songe.gkd.data.ExcludeData
@@ -69,7 +71,7 @@ class ActionLogVm(val route: ActionLogRoute) : BaseViewModel() {
                 }
                 ActionLogListItem(actionLog, group, rule, subscription)
             }
-        }
+        }.flowOn(Dispatchers.Default)
 
     private val selectedActionLogFlow = MutableStateFlow<ActionLog?>(null)
 

@@ -8,10 +8,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import li.songe.gkd.util.KeyboardUtils
 
 class ActivityImeController(
@@ -83,7 +84,15 @@ class ActivityImeController(
 
     suspend fun hideAndAwait(): Boolean = withContext(Dispatchers.Main.immediate) {
         if (!requestHide()) return@withContext false
-        fullyHiddenFlow.first { it }
+        withTimeoutOrNull(600L) {
+            while (!fullyHiddenFlow.value && imeVisible) {
+                delay(16L)
+            }
+            true
+        }
+        if (!imeVisible) {
+            fullyHiddenFlow.value = true
+        }
         true
     }
 

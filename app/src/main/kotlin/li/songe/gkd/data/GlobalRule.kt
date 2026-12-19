@@ -75,14 +75,14 @@ class GlobalRule(
             activityId ?: return true
             val app = enableApps[appId] ?: return true
             // 规则自带页面的禁用
-            return !app.excludeActivityIds.any { e -> e.startsWith(activityId) }
+            return !app.excludeActivityIds.any { e -> activityId.startsWith(e) }
         }
 
         // 范围比较
         val app = enableApps[appId]
         if (app != null) { // 规则自定义启用
             activityId ?: return true
-            return app.activityIds.isEmpty() || app.activityIds.any { e -> e.startsWith(activityId) }
+            return app.activityIds.isEmpty() || app.activityIds.any { e -> activityId.startsWith(e) }
         } else {
             if (!matchLauncher && appId == launcherAppId) {
                 return false

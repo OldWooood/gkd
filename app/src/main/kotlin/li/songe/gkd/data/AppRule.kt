@@ -11,10 +11,12 @@ class AppRule(
     val group = g.group
     val app = g.app
     val enable = appInfo?.let {
-        if (rule.versionCode?.match(it.versionCode) == false) {
+        val versionCode = rule.versionCode ?: group.versionCode
+        val versionName = rule.versionName ?: group.versionName
+        if (versionCode?.match(it.versionCode) == false) {
             return@let false
         }
-        if (rule.versionName?.match(it.versionName) == false) {
+        if (versionName?.match(it.versionName) == false) {
             return@let false
         }
         null

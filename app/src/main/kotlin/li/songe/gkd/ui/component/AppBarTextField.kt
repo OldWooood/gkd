@@ -60,7 +60,14 @@ fun AppBarTextField(
     // make sure to keep the value updated from external state without writing during composition
     SideEffect {
         if (value != textFieldValue.text) {
-            textFieldValue = textFieldValue.copy(text = value)
+            val selection = textFieldValue.selection
+            textFieldValue = textFieldValue.copy(
+                text = value,
+                selection = TextRange(
+                    selection.start.coerceIn(0, value.length),
+                    selection.end.coerceIn(0, value.length),
+                ),
+            )
         }
     }
 

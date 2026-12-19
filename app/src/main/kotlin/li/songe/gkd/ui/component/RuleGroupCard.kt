@@ -150,7 +150,7 @@ fun RuleGroupCard(
                 }
                 val percent = usePercentAnimatable(!isSelectedMode)
                 val switchModifier = Modifier
-                    .noRippleClickable(onClick = {})
+                    .then(if (isSelectedMode) Modifier else Modifier.noRippleClickable(onClick = {}))
                     .padding(8.dp)
                     .graphicsLayer(
                         alpha = 0.5f + (1 - 0.5f) * percent.value,

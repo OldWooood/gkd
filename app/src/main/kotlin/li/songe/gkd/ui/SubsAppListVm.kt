@@ -83,7 +83,8 @@ class SubsAppListVm(
         appConfigs: List<AppConfig>,
         groupSubsConfigs: List<SubsConfig>,
     ): SubsAppListUiState {
-        val filteredApps = if (searchStr.isBlank()) {
+        val query = searchStr.trim()
+        val filteredApps = if (query.isEmpty()) {
             apps
         } else {
             val byInstalledName = mutableListOf<RawSubscription.RawApp>()
@@ -92,13 +93,13 @@ class SubsAppListVm(
             for (app in apps) {
                 val appInfo = appMap[app.id]
                 when {
-                    appInfo?.name?.contains(searchStr, true) == true ->
+                    appInfo?.name?.contains(query, true) == true ->
                         byInstalledName.add(app)
 
-                    appInfo == null && app.name?.contains(searchStr, true) == true ->
+                    appInfo == null && app.name?.contains(query, true) == true ->
                         byRawName.add(app)
 
-                    app.id.contains(searchStr, true) -> byId.add(app)
+                    app.id.contains(query, true) -> byId.add(app)
                 }
             }
             byInstalledName + byRawName + byId

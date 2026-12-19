@@ -75,7 +75,8 @@ fun SubsAppListPage(route: SubsAppListRoute) {
     val pageScrollState = rememberListScrollState()
     val scrollBehavior = pageScrollState.scrollBehavior
     val listState = pageScrollState.listState
-    pageScrollState.ResetOnChange(apps)
+    val appIds = remember(apps) { apps.map { it.app.id } }
+    pageScrollState.ResetOnChange(appIds)
     var expanded by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -104,7 +105,7 @@ fun SubsAppListPage(route: SubsAppListRoute) {
                     }
                     AppBarTextField(
                         value = searchStr,
-                        onValueChange = { newValue -> vm.setSearchText(newValue.trim()) },
+                        onValueChange = { newValue -> vm.setSearchText(newValue) },
                         hint = "请输入应用名称/ID",
                         modifier = if (firstShowSearchBar) Modifier else Modifier.autoFocus(),
                     )
@@ -204,7 +205,7 @@ fun SubsAppListPage(route: SubsAppListRoute) {
                     EmptyText(
                         text = if (loadError != null) {
                             loadError.message ?: "订阅加载失败"
-                        } else if (searchStr.isNotEmpty()) {
+                        } else if (searchStr.isNotBlank()) {
                             if (showAllApps) "暂无搜索结果" else "暂无搜索结果，或修改筛选"
                         } else {
                             "暂无规则"

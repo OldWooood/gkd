@@ -83,10 +83,10 @@ private fun <T : Any> evaluateCall(
 
         is ValueExpression.MemberExpression -> {
             val receiver = evaluateValue(callee.object0, context, adapter, depth + 1) ?: return null
-            if (BuiltinMembers.isShortCircuitOr(callee.property, receiver) && receiver == true) {
+            if (BuiltinMembers.isShortCircuitOr(callee.property, receiver, expression.arguments.size) && receiver == true) {
                 return true
             }
-            if (BuiltinMembers.isShortCircuitAnd(callee.property, receiver) && receiver == false) {
+            if (BuiltinMembers.isShortCircuitAnd(callee.property, receiver, expression.arguments.size) && receiver == false) {
                 return false
             }
             if (BuiltinMembers.isIfElse(callee.property, receiver, expression.arguments.size)) {
@@ -192,14 +192,20 @@ private fun <T : Any> ValueExpression.evaluateWithStack(
                         frame.receiver = result
                         val callee = frame.expression.callee as ValueExpression.MemberExpression
                         when {
-                            BuiltinMembers.isShortCircuitOr(callee.property, result) &&
-                                    result == true -> {
+                            BuiltinMembers.isShortCircuitOr(
+                                callee.property,
+                                result,
+                                frame.expression.arguments.size,
+                            ) && result == true -> {
                                 stack.removeAt(stack.lastIndex)
                                 result = true
                             }
 
-                            BuiltinMembers.isShortCircuitAnd(callee.property, result) &&
-                                    result == false -> {
+                            BuiltinMembers.isShortCircuitAnd(
+                                callee.property,
+                                result,
+                                frame.expression.arguments.size,
+                            ) && result == false -> {
                                 stack.removeAt(stack.lastIndex)
                                 result = false
                             }

@@ -9,7 +9,9 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import li.songe.gkd.appScope
+import li.songe.gkd.util.LogUtils
 import li.songe.gkd.util.json
 import li.songe.gkd.util.privateStoreFolder
 import li.songe.gkd.util.storeFolder
@@ -66,8 +68,14 @@ fun <T> createTextFlow(
     val stateFlow = MutableStateFlow(initValue)
     scope.launch {
         stateFlow.drop(1).conflate().debounce(debounceMillis).collect {
-            withContext(Dispatchers.IO) {
-                writeStoreText(file, encode(it))
+            try {
+                withContext(Dispatchers.IO) {
+                    writeStoreText(file, encode(it))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LogUtils.d("writeStoreText failed", file.name, e.message)
             }
         }
     }

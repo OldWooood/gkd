@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -24,6 +25,7 @@ import li.songe.gkd.isActivityVisible
 import li.songe.gkd.service.A11yService
 import li.songe.gkd.priv.privilegeContextFlow
 import li.songe.gkd.store.storeFlow
+import li.songe.gkd.util.LogUtils
 import li.songe.gkd.util.launchTry
 import li.songe.gkd.util.showActionToast
 import li.songe.gkd.util.systemUiAppId
@@ -78,7 +80,13 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
         refreshDeliveryProfile()
         // 特权连接/断开, 匹配开关变化时立即重算档位
         scope.launch(actionDispatcher) {
-            privilegeContextFlow.collect { refreshDeliveryProfile() }
+            privilegeContextFlow.collect {
+                lastTopCpn = null
+                lastTopCpnTime = 0L
+                lastAppId = null
+                lastGetAppIdTime = 0L
+                refreshDeliveryProfile()
+            }
         }
         scope.launch(actionDispatcher) {
             storeFlow.map { it.enableMatch }.distinctUntilChanged().collect { refreshDeliveryProfile() }
@@ -88,8 +96,8 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
 
     fun onScreenForcedActive() {
         // 关闭屏幕 -> Activity::onStop -> 点亮屏幕 -> Activity::onStart -> Activity::onResume
-        val a = topActivityFlow.value
         synchronized(topActivityFlow) {
+            val a = topActivityFlow.value
             updateTopActivity(
                 a.appId,
                 a.activityId,
@@ -103,6 +111,8 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
             lastGetAppIdTime = 0L
             lastAppId = null
         }
+        lastTopCpn = null
+        lastTopCpnTime = 0L
         a11yContext.interruptMatching()
         scope.launch(actionDispatcher) {
             refreshDeliveryProfile()
@@ -205,7 +215,19 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
                 if (!eventDrainRunning.compareAndSet(false, true)) return
                 continue
             }
-            consumeEvent(head)
+            try {
+                consumeEvent(head)
+            } catch (e: CancellationException) {
+                eventDrainRunning.set(false)
+                throw e
+            } catch (e: Throwable) {
+                LogUtils.d("consumeEvent failed", e)
+                synchronized(eventDeque) {
+                    if (eventDeque.firstOrNull() === head) {
+                        eventDeque.removeFirst()
+                    }
+                }
+            }
         }
     }
 
@@ -297,7 +319,12 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
         }
         // 特权通道读取栈顶组件远快于无障碍 root 节点获取, 且不会打开无障碍服务端缓存标志
         // https://github.com/gkd-kit/gkd/issues/622
-        val cpn = privilegeContext.topCpn()
+        val cpn = try {
+            privilegeContext.topCpn()
+        } catch (e: Throwable) {
+            LogUtils.d("getTopCpn failed", e)
+            null
+        }
         lastTopCpn = cpn
         lastTopCpnTime = System.currentTimeMillis()
         return cpn
@@ -608,14 +635,6 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
                 null
             }
         }
-        var lastNodeUsed = false
-        if (!a11yContext.clearOldAppNodeCache() && lastNode != null) {
-            // 事件节点存在时清理其子树, 避免新事件到来后仍命中旧节点;
-            // 轮询没有事件节点, 会通过 safeActiveWindow 获取新的 root, 无需整体清空缓存
-            a11yContext.clearNodeCache(lastNode)
-            a11yContext.seedRootCacheFrom(lastNode)
-        }
-        // 同一次查询内复用回退 root: 事件没有 source 时, 多个规则不应重复等待 safeActiveWindow
         var fallbackNode: AccessibilityNodeInfo? = null
         var fallbackNodeFetched = false
         suspend fun getFallbackNode(): AccessibilityNodeInfo? {
@@ -625,6 +644,14 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
             }
             return fallbackNode
         }
+        var lastNodeUsed = false
+        if (!a11yContext.clearOldAppNodeCache() && lastNode != null) {
+            // 事件节点存在时清理其子树, 避免新事件到来后仍命中旧节点;
+            // 轮询没有事件节点, 会通过 safeActiveWindow 获取新的 root, 无需整体清空缓存
+            a11yContext.clearNodeCache(lastNode)
+            a11yContext.seedRootCacheFrom(lastNode)
+        }
+        // 同一次查询内复用回退 root: 事件没有 source 时, 多个规则不应重复等待 safeActiveWindow
         for (rule in activityRule.priorityRules) { // 规则数量有可能过多导致耗时过长
             if (checkOutDate(activityRule, tempStateEvent)) break
             if (delayRule != null && delayRule !== rule) continue
@@ -635,6 +662,7 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
                     val e = n.refresh()
                     if (e) {
                         n.setGeneratedTime()
+                        a11yContext.invalidateTempNodeCache(n)
                     }
                     e
                 } catch (_: Throwable) {
@@ -669,6 +697,9 @@ class A11yRuleEngine(val service: A11yCommonImpl) {
             if (actionResult.result) {
                 val topActivity = topActivityFlow.value
                 rule.trigger()
+                // 动作可能已改变界面, 后续规则需重新获取回退 root
+                fallbackNode = null
+                fallbackNodeFetched = false
                 // 触发后的 3 秒尾巴参与关窗时刻, 需要重排降档
                 refreshDeliveryProfile()
                 scope.launch(actionDispatcher) {

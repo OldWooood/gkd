@@ -163,7 +163,13 @@ private fun showA11yToast(message: CharSequence) {
         y = toastYOffset
         windowAnimations = android.R.style.Animation_Toast
     }
-    wm.addView(textView, layoutParams)
+    try {
+        wm.addView(textView, layoutParams)
+    } catch (e: Throwable) {
+        LogUtils.d("showA11yToast addView failed", e)
+        showSystemToast(message)
+        return
+    }
     runMainPost(triggerInterval) {
         try {
             wm.removeViewImmediate(textView)

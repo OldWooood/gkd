@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import li.songe.gkd.MainActivity
+import li.songe.gkd.ui.share.LocalDarkTheme
 
 @Composable
 fun PerfTopAppBar(
@@ -38,7 +39,7 @@ fun PerfTopAppBar(
     }
     // SingleRowTopAppBar 内部 containerColor+scrolledContainerColor 合成了一个动画
     // 应用主题颜色更新时形成叠加动画，导致和周围正常组件视觉变换效果表现割裂
-    key(MaterialTheme.colorScheme.surface) {
+    key(LocalDarkTheme.current) {
         TopAppBar(
             title = title,
             modifier = modifier,

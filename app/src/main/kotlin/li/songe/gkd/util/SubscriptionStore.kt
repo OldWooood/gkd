@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -29,7 +30,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.concurrent.atomic.AtomicInteger
 
 // 历史版本内置的本地订阅 id, 仅用于清理旧版本残留数据
 private const val LEGACY_LOCAL_SUBS_ID = -2L
@@ -66,29 +66,22 @@ sealed interface SubscriptionResult {
 
 object SubscriptionStore {
     private val updateMutex = MutexState()
-    private val inFlightCount = AtomicInteger(0)
-    private val inFlightFlow = MutableStateFlow(false)
+    private val inFlightCountFlow = MutableStateFlow(0)
 
-    private fun enterInFlight(): Boolean {
-        if (!inFlightCount.compareAndSet(0, 1)) return false
-        inFlightFlow.value = true
-        return true
-    }
+    private fun enterInFlight(): Boolean = inFlightCountFlow.compareAndSet(0, 1)
 
     private fun exitInFlight() {
-        if (inFlightCount.decrementAndGet() == 0) {
-            inFlightFlow.value = false
-        }
+        inFlightCountFlow.value = 0
     }
 
     val snapshotFlow: StateFlow<Loadable<SubscriptionSnapshot>>
         field = MutableStateFlow<Loadable<SubscriptionSnapshot>>(Loadable.Loading)
     val updating: StateFlow<Boolean> =
-        combine(updateMutex.state, inFlightFlow) { locked, inFlight ->
-            locked || inFlight
+        combine(updateMutex.state, inFlightCountFlow) { locked, inFlightCount ->
+            locked || inFlightCount > 0
         }.stateIn(appScope, SharingStarted.Eagerly, false)
     val isBusy: Boolean
-        get() = updateMutex.mutex.isLocked || inFlightCount.get() > 0
+        get() = updateMutex.mutex.isLocked || inFlightCountFlow.value > 0
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         removeLegacyLocalSubscription()
@@ -114,6 +107,7 @@ object SubscriptionStore {
                 val size = DbSet.subsItemDao.deleteById(id)
                 if (size > 0) {
                     DbSet.subsConfigDao.deleteBySubsId(id)
+                    DbSet.appConfigDao.deleteBySubsId(id)
                     DbSet.actionLogDao.deleteBySubsId(id)
                 }
                 size
@@ -174,6 +168,7 @@ object SubscriptionStore {
                         val size = DbSet.subsItemDao.deleteById(*subscriptionIds)
                         if (size > 0) {
                             DbSet.subsConfigDao.deleteBySubsId(*subscriptionIds)
+                            DbSet.appConfigDao.deleteBySubsId(*subscriptionIds)
                             DbSet.actionLogDao.deleteBySubsId(*subscriptionIds)
                         }
                         size
@@ -234,6 +229,8 @@ object SubscriptionStore {
 
         if (updateMutex.mutex.isLocked) return@withContext SubscriptionResult.Busy
         if (!enterInFlight()) return@withContext SubscriptionResult.Busy
+        val initialSnapshot = snapshotFlow.value.value
+        val initialSubscription = oldItem?.let { initialSnapshot?.subscriptions?.get(it.id) }
         try {
             // 下载与解析在锁外完成, 锁内只做校验与落盘
             val downloaded = try {
@@ -261,6 +258,26 @@ object SubscriptionStore {
             }
             var result: SubscriptionResult = SubscriptionResult.Busy
             updateMutex.withStateLock {
+                if (oldItem != null) {
+                    val currentItem = DbSet.subsItemDao.queryById(oldItem.id)
+                    if (currentItem == null) {
+                        result = SubscriptionResult.Failure("订阅已被删除")
+                        return@withStateLock
+                    }
+                    if (currentItem.updateUrl != oldItem.updateUrl) {
+                        result = SubscriptionResult.Failure("订阅链接已变更，请重试")
+                        return@withStateLock
+                    }
+                    if (initialSnapshot != null) {
+                        val currentSubscription = snapshotFlow.value.value
+                            ?.subscriptions
+                            ?.get(oldItem.id)
+                        if (currentSubscription !== initialSubscription) {
+                            result = SubscriptionResult.Failure("订阅内容已变更，请重试")
+                            return@withStateLock
+                        }
+                    }
+                }
                 val duplicateByUrl = DbSet.subsItemDao.queryByUpdateUrl(url)
                 if (duplicateByUrl != null && duplicateByUrl.id != oldItem?.id) {
                     result = failure("已有相同链接订阅")
@@ -569,19 +586,26 @@ object SubscriptionStore {
         nextSnapshot
     }
 
-    private fun clearUpdateError(id: Long) {
-        val snapshot = snapshotFlow.value.value ?: return
-        if (id !in snapshot.updateErrors) return
-        snapshotFlow.value = Loadable.Ready(snapshot.copy(
-            updateErrors = snapshot.updateErrors.toMutableMap().apply { remove(id) },
-        ))
-    }
+    private fun clearUpdateError(id: Long) = updateUpdateError(id, null)
 
-    private fun setUpdateError(id: Long, error: Exception) {
-        val snapshot = snapshotFlow.value.value ?: return
-        snapshotFlow.value = Loadable.Ready(snapshot.copy(
-            updateErrors = snapshot.updateErrors.toMutableMap().apply { set(id, error) },
-        ))
+    private fun setUpdateError(id: Long, error: Exception) = updateUpdateError(id, error)
+
+    private fun updateUpdateError(id: Long, error: Exception?) {
+        snapshotFlow.update { state ->
+            val snapshot = state.value ?: return@update state
+            val current = snapshot.updateErrors[id]
+            if (error == null && current == null) return@update state
+            if (error != null && current === error) return@update state
+            Loadable.Ready(snapshot.copy(
+                updateErrors = snapshot.updateErrors.toMutableMap().apply {
+                    if (error == null) {
+                        remove(id)
+                    } else {
+                        set(id, error)
+                    }
+                },
+            ))
+        }
     }
 
     private fun requireSnapshot(id: Long): SubscriptionSnapshot {
@@ -605,9 +629,17 @@ object SubscriptionStore {
                 else -> false
             }
         }
-        if (obsolete.isEmpty()) return 0
-        DbSet.subsConfigDao.delete(*obsolete.toTypedArray())
-        LogUtils.d("清理已移除规则配置", "subsId=$id, delete=${obsolete.size}")
+        if (obsolete.isNotEmpty()) {
+            DbSet.subsConfigDao.delete(*obsolete.toTypedArray())
+            LogUtils.d("清理已移除规则配置", "subsId=$id, delete=${obsolete.size}")
+        }
+        val validAppIds = subscription.apps.map { it.id }.toHashSet()
+        val obsoleteAppConfigs = DbSet.appConfigDao.querySubsItemConfig(listOf(id))
+            .filter { it.appId !in validAppIds }
+        if (obsoleteAppConfigs.isNotEmpty()) {
+            DbSet.appConfigDao.delete(*obsoleteAppConfigs.toTypedArray())
+            LogUtils.d("清理已移除应用配置", "subsId=$id, delete=${obsoleteAppConfigs.size}")
+        }
         return obsolete.size
     }
 

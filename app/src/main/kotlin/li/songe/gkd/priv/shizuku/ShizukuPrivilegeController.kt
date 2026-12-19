@@ -15,6 +15,7 @@ import li.songe.gkd.util.LogUtils
 import li.songe.gkd.util.toast
 import rikka.shizuku.Shizuku
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
 data class ShizukuState(
@@ -28,6 +29,8 @@ data class ShizukuState(
 object ShizukuPrivilegeController {
     private const val SHIZUKU_PERMISSION_REQUEST_CODE = 42
     private val connectMutex = Mutex()
+    private val lifecycleLock = Any()
+    private val connectionGeneration = AtomicLong(0L)
 
     fun state(): ShizukuState {
         if (!Shizuku.pingBinder()) {
@@ -101,8 +104,21 @@ object ShizukuPrivilegeController {
                     Shizuku.removeRequestPermissionResultListener(listener)
                 }
             }
+            if (completed.get() || !continuation.isActive) {
+                return@suspendCancellableCoroutine
+            }
             Shizuku.addRequestPermissionResultListener(listener)
+            if (completed.get() || !continuation.isActive) {
+                Shizuku.removeRequestPermissionResultListener(listener)
+                return@suspendCancellableCoroutine
+            }
             try {
+                if (completed.get() || !continuation.isActive) {
+                    if (completed.compareAndSet(false, true)) {
+                        Shizuku.removeRequestPermissionResultListener(listener)
+                    }
+                    return@suspendCancellableCoroutine
+                }
                 if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                     finish(state())
                 } else {
@@ -120,6 +136,7 @@ object ShizukuPrivilegeController {
 
     suspend fun start(): PrivilegeContext = connectMutex.withLock {
         privilegeContextFlow.value?.let { return@withLock it }
+        val generation = connectionGeneration.get()
         val current = state()
         if (!current.available) {
             throw PrivilegeStartupException(current.message)
@@ -134,23 +151,56 @@ object ShizukuPrivilegeController {
             shizukuUid = current.uid ?: -1,
             shizukuVersion = current.version ?: -1,
         )
-        privilegeContextFlow.value = context
-        privilegeDesiredEnabledFlow.value = true
+        val latest = state()
+        val published = synchronized(lifecycleLock) {
+            if (
+                connectionGeneration.get() == generation &&
+                latest.available &&
+                latest.authorized &&
+                privilegeContextFlow.value == null
+            ) {
+                privilegeContextFlow.value = context
+                privilegeDesiredEnabledFlow.value = true
+                true
+            } else {
+                false
+            }
+        }
+        if (!published) {
+            runCatching { context.destroy() }
+            throw PrivilegeStartupException(
+                when {
+                    !latest.available -> latest.message
+                    !latest.authorized -> "请先授权 Shizuku"
+                    else -> "Shizuku 连接已断开"
+                },
+            )
+        }
         PermissionStates.refreshAll()
         toast("特权服务连接成功", delayMillis = if (app.justStarted) 1200L else 0L)
         context
     }
 
     fun stop() {
-        privilegeDesiredEnabledFlow.value = false
-        disconnect()
+        val context = synchronized(lifecycleLock) {
+            connectionGeneration.incrementAndGet()
+            privilegeDesiredEnabledFlow.value = false
+            privilegeContextFlow.value?.also { privilegeContextFlow.value = null }
+        }
+        if (context != null) {
+            clearPrivilegeContext(context)
+            toast("特权服务已断开")
+        }
     }
 
     /**
      * Shizuku binder 死亡或用户主动停止时调用, 已授予的应用权限不受影响。
      */
     fun disconnect() {
-        val context = privilegeContextFlow.value ?: return
+        val context = synchronized(lifecycleLock) {
+            connectionGeneration.incrementAndGet()
+            privilegeContextFlow.value?.also { privilegeContextFlow.value = null }
+        } ?: return
         clearPrivilegeContext(context)
         toast("特权服务已断开")
     }

@@ -76,13 +76,13 @@ class UpdateStatus(val scope: CoroutineScope) {
     fun checkUpdate(manual: Boolean = false) = scope.launchTry(Dispatchers.IO, silent = !manual) {
         lastManual = manual
         checkUpdatingMutex.whenUnLock {
-            lastCheckTime = System.currentTimeMillis()
             if (!NetworkUtils.isAvailable()) {
                 error("网络不可用")
             }
             val newVersion = json.decodeFromString<NewVersion>(
                 downloadText(UPDATE_URL, MAX_UPDATE_JSON_BYTES).text
             )
+            lastCheckTime = System.currentTimeMillis()
             if (newVersion.versionCode <= META.versionCode) {
                 if (manual) toast("暂无更新")
                 return@launchTry
@@ -149,7 +149,14 @@ class UpdateStatus(val scope: CoroutineScope) {
                         downloadStatusFlow.value = LoadStatus.Success(apkFile)
                     }
                 }
+            } catch (e: CancellationException) {
+                apkFile.delete()
+                if (downloadStatusFlow.value is LoadStatus.Loading) {
+                    downloadStatusFlow.value = LoadStatus.Failure(Exception("终止下载"))
+                }
+                throw e
             } catch (e: Exception) {
+                apkFile.delete()
                 if (downloadStatusFlow.value is LoadStatus.Loading) {
                     downloadStatusFlow.value = LoadStatus.Failure(e)
                 }
@@ -231,9 +238,12 @@ class UpdateStatus(val scope: CoroutineScope) {
                         onDismissRequest = {},
                         confirmButton = {
                             TextButton(onClick = {
-                                downloadStatusFlow.value = LoadStatus.Failure(
-                                    Exception("终止下载")
-                                )
+                                downloadJob?.cancel()
+                                if (downloadStatusFlow.value is LoadStatus.Loading) {
+                                    downloadStatusFlow.value = LoadStatus.Failure(
+                                        Exception("终止下载")
+                                    )
+                                }
                             }) {
                                 Text(text = "终止下载")
                             }

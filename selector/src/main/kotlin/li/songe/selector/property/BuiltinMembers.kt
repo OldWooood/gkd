@@ -263,11 +263,11 @@ internal object BuiltinMembers {
         return BuiltinInvocation.Value(null)
     }
 
-    fun isShortCircuitOr(name: String, receiver: Any?): Boolean =
-        name == "or" && receiver is Boolean
+    fun isShortCircuitOr(name: String, receiver: Any?, argumentCount: Int): Boolean =
+        name == "or" && receiver is Boolean && argumentCount == 1
 
-    fun isShortCircuitAnd(name: String, receiver: Any?): Boolean =
-        name == "and" && receiver is Boolean
+    fun isShortCircuitAnd(name: String, receiver: Any?, argumentCount: Int): Boolean =
+        name == "and" && receiver is Boolean && argumentCount == 1
 
     fun isIfElse(name: String, receiver: Any?, argumentCount: Int): Boolean =
         name == "ifElse" && receiver is Boolean && argumentCount == 2
@@ -336,9 +336,9 @@ internal object BuiltinMembers {
             val target = receiver as CharSequence
             val start = args[0] as Int
             if (start < 0) return null
-            if (start >= target.length) return ""
             val end = (args.getOrNull(1) as? Int) ?: target.length
             if (end < start) return null
+            if (start >= target.length) return ""
             target.substring(start, end.coerceAtMost(target.length))
         }
 

@@ -120,6 +120,7 @@ fun syncFixState() {
     appScope.launchTry(Dispatchers.IO) {
         if (syncStateMutex.isLocked) {
             LogUtils.d("syncFixState isLocked")
+            return@launchTry
         }
         syncStateMutex.withLock {
             updateSystemDefaultAppId()

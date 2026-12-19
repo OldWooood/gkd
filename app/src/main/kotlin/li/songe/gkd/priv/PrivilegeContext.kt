@@ -29,19 +29,21 @@ class PrivilegeContext private constructor(
         shizukuSystemService(Context.APP_OPS_SERVICE),
     )
     private val inputManager = CompatInputManager()
+    private val taskStackListener = CompatTaskStackListener()
     private var taskStackListenerRegistered = false
 
     private fun initialize() {
-        activityManager.registerTaskStackListener(CompatTaskStackListener)
+        activityManager.registerTaskStackListener(taskStackListener)
         taskStackListenerRegistered = true
         grantSelf()
     }
 
+    @Synchronized
     fun destroy() {
         if (!taskStackListenerRegistered) return
         taskStackListenerRegistered = false
         try {
-            activityManager.unregisterTaskStackListener(CompatTaskStackListener)
+            activityManager.unregisterTaskStackListener(taskStackListener)
         } catch (e: Throwable) {
             // Shizuku 已断开时无法注销, 监听随进程消失
             LogUtils.d("unregisterTaskStackListener failed", e)

@@ -1,5 +1,7 @@
 package li.songe.selector.property
 
+import li.songe.selector.SelectorTypeKind
+
 
 /** Comparison operators that can produce complete text fast-query candidate sets. */
 public sealed interface FastQueryOperator {
@@ -22,6 +24,18 @@ public sealed class CompareOperator(
         left: ValueExpression,
         right: ValueExpression,
     ): Boolean
+
+    internal fun allowInferredTypes(
+        left: SelectorTypeKind,
+        right: SelectorTypeKind,
+    ): Boolean = when (this) {
+        Equal, NotEqual -> true
+        Start, NotStart, Include, NotInclude, End, NotEnd ->
+            left == SelectorTypeKind.StringType && right == SelectorTypeKind.StringType
+        Less, LessEqual, More, MoreEqual ->
+            left == SelectorTypeKind.IntType && right == SelectorTypeKind.IntType
+        Matches, NotMatches -> left == SelectorTypeKind.StringType
+    }
 
     public sealed class ValueOperator(
         key: String,

@@ -14,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import li.songe.gkd.a11y.A11yCommonImpl
 import li.songe.gkd.a11y.A11yRuleEngine
 import li.songe.gkd.a11y.accessRestrictedSettingsShowFlow
@@ -79,17 +78,20 @@ abstract class A11yService : AccessibilityService(), OnA11yLife by DefaultA11yLi
         }
         useAliveOverlayView()
         onDestroyed {
-            synchronized(topActivityFlow) {
-                privilegeContextFlow.value?.run {
-                    topCpn()?.let { cpn ->
-                        // com.android.systemui
-                        if (!topActivityFlow.value.sameAs(cpn.packageName, cpn.className)) {
-                            updateTopActivity(
-                                cpn.packageName,
-                                cpn.className,
-                                confirmedTop = true,
-                            )
-                        }
+            val cpn = runCatching {
+                privilegeContextFlow.value?.topCpn()
+            }.onFailure {
+                LogUtils.d("onDestroyed topCpn failed", it)
+            }.getOrNull()
+            if (cpn != null) {
+                synchronized(topActivityFlow) {
+                    // com.android.systemui
+                    if (!topActivityFlow.value.sameAs(cpn.packageName, cpn.className)) {
+                        updateTopActivity(
+                            cpn.packageName,
+                            cpn.className,
+                            confirmedTop = true,
+                        )
                     }
                 }
             }
@@ -123,9 +125,12 @@ private fun A11yService.useAliveOverlayView() {
     val context = this
     var aliveView: View? = null
     fun removeA11View() {
-        if (aliveView != null) {
-            wm.removeView(aliveView)
-            aliveView = null
+        val view = aliveView ?: return
+        aliveView = null
+        try {
+            wm.removeView(view)
+        } catch (e: Throwable) {
+            LogUtils.d("remove alive view failed", e)
         }
     }
 
@@ -163,8 +168,12 @@ private const val A11Y_AWAIT_FIX_TIME = 1000L
 private fun modifyA11yRun(block: suspend () -> Unit) {
     if (modifyA11yMutex.isLocked) return
     appScope.launchTry(Dispatchers.IO) {
-        if (modifyA11yMutex.isLocked) return@launchTry
-        modifyA11yMutex.withLock { block() }
+        if (!modifyA11yMutex.tryLock()) return@launchTry
+        try {
+            block()
+        } finally {
+            modifyA11yMutex.unlock()
+        }
     }
 }
 

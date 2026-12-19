@@ -13,7 +13,7 @@ val currentUserId by lazy { android.os.Process.myUserHandle().hashCode() }
 val privilegeContextFlow = MutableStateFlow<PrivilegeContext?>(null)
 
 fun clearPrivilegeContext(context: PrivilegeContext) {
-    if (!privilegeContextFlow.compareAndSet(context, null)) return
+    privilegeContextFlow.compareAndSet(context, null)
     try {
         context.destroy()
     } catch (e: Exception) {

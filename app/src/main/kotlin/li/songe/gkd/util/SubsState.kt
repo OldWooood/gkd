@@ -303,7 +303,7 @@ private fun buildRuleSummary(
                     }
                 }
                 if (subAppGroups.isNotEmpty()) {
-                    appGroups[appRaw.id] = subAppGroups
+                    appGroups[appRaw.id] = (appGroups[appRaw.id] ?: emptyList()) + subAppGroups
                 }
                 subAppGroupToRules.values.forEach {
                     it.forEach { r ->

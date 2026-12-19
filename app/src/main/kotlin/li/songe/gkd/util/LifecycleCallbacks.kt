@@ -20,7 +20,13 @@ interface OnSimpleLife {
     fun onCreated() = cbs<CbFn>(1).forEach { it() }
 
     fun onDestroyed(f: CbFn) = cbs<CbFn>(2).add(f)
-    fun onDestroyed() = cbs<CbFn>(2).forEach { it() }
+    fun onDestroyed() = cbs<CbFn>(2).forEach { callback ->
+        try {
+            callback()
+        } catch (e: Throwable) {
+            LogUtils.d("onDestroyed callback failed", e)
+        }
+    }
 
     fun useLogLifecycle(loc: String = "") {
         onCreated { LogUtils.d("onCreated -> " + this::class.simpleName, loc = loc) }

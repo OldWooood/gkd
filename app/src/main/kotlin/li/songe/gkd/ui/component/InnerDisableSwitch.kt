@@ -7,8 +7,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import li.songe.gkd.ui.share.LocalMainViewModel
 import li.songe.gkd.util.launchAsFn
 import li.songe.gkd.util.throttle
@@ -34,9 +32,8 @@ fun InnerDisableSwitch(
         checked = false,
         enabled = false,
         onCheckedChange = null,
-        modifier = modifier.semantics {
-            stateDescription = "已禁用"
-        }
+        stateDescription = "已禁用",
+        modifier = modifier
             .minimumInteractiveComponentSize().run {
                 if (isSelectedMode) {
                     this

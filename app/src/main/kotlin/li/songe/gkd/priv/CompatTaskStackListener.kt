@@ -9,7 +9,7 @@ import li.songe.gkd.a11y.ActivityScene
 import li.songe.gkd.a11y.topActivityFlow
 import li.songe.gkd.a11y.updateTopActivity
 
-object CompatTaskStackListener : ITaskStackListener.Stub() {
+class CompatTaskStackListener : ITaskStackListener.Stub() {
 
     // https://github.com/gkd-kit/gkd/issues/941#issuecomment-2784035441
     override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean = try {

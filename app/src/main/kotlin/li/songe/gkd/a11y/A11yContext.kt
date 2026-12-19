@@ -73,10 +73,10 @@ class A11yContext(
         visitedNodes: MutableSet<AccessibilityNodeInfo> = mutableSetOf(),
     ) {
         if (!visitedNodes.add(node)) return
-        repeat(node.childCount.coerceAtMost(MAX_CHILD_SIZE)) { i ->
-            removeCachedChild(node, i)?.let {
-                clearChildCache(it, visitedNodes)
-            }
+        val children = childCache.remove(node) ?: return
+        children.values.forEach { child ->
+            indexCache.remove(child)
+            clearChildCache(child, visitedNodes)
         }
     }
 
@@ -91,6 +91,7 @@ class A11yContext(
                 val parentNode = parentCache[eventNode]
                 if (parentNode != null) {
                     clearChildCache(eventNode)
+                    depthCache.clear()
                     getPureIndex(eventNode)?.let { i ->
                         putCachedChild(parentNode, i, eventNode)
                     }
@@ -221,12 +222,15 @@ class A11yContext(
         var current = node
         var steps = 0
         while (steps <= MAX_CHILD_SIZE) {
-            val parent = parentCache[current].notExpiredNode ?: current.parent ?: break
+            val parent = parentCache[current].notExpiredNode ?: current.parent
+                ?.setGeneratedTime()
+                ?.also { parentCache[current] = it }
+                ?: break
             if (parent == current) break
             current = parent
             steps++
         }
-        rootCache.set(current)
+        rootCache.set(current.setGeneratedTime())
     }
 
     private fun getCacheRoot(node: AccessibilityNodeInfo? = null): AccessibilityNodeInfo? {
@@ -307,7 +311,7 @@ class A11yContext(
         if (node == null) return emptySequence()
         return sequence {
             repeat(node.childCount.coerceAtMost(MAX_CHILD_SIZE)) { index ->
-                val child = getCacheChild(node, index) ?: return@sequence
+                val child = getCacheChild(node, index) ?: return@repeat
                 yield(child)
             }
         }
@@ -331,6 +335,16 @@ class A11yContext(
             tempBoundsNode = n
         }
         return tempBounds
+    }
+
+    fun invalidateTempNodeCache(node: AccessibilityNodeInfo) {
+        if (tempVidNode === node) {
+            tempVidNode = null
+            tempVid = null
+        }
+        if (tempBoundsNode === node) {
+            tempBoundsNode = null
+        }
     }
 
     private fun getCacheAttr(node: AccessibilityNodeInfo, name: String): Any? = when (name) {
@@ -458,8 +472,10 @@ class A11yContext(
                     offset++
                 }
             } else {
-                val list = getCacheChildren(parentVal).takeWhile { it != node }.toMutableList()
-                list.reverse()
+                val children = getCacheChildren(parentVal).toList()
+                val nodeIndex = children.indexOfFirst { it == node }
+                if (nodeIndex < 0) return@sequence
+                val list = children.subList(0, nodeIndex).asReversed()
                 for ((offset, sibling) in list.withIndex()) {
                     if (relationExpression.maxOffset?.let { offset > it } == true) break
                     if (relationExpression.checkOffset(offset)) {

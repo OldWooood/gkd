@@ -20,12 +20,13 @@ fun PerfSwitch(
     enabled: Boolean = true,
     colors: SwitchColors = SwitchDefaults.colors(),
     interactionSource: MutableInteractionSource? = null,
+    stateDescription: String? = null,
 ) = androidx.compose.runtime.key(key) {
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange?.let { throttle(it) },
         modifier = modifier.semantics {
-            stateDescription = if (checked) "已开启" else "已关闭"
+            this.stateDescription = stateDescription ?: if (checked) "已开启" else "已关闭"
         },
         thumbContent = thumbContent,
         enabled = enabled,
